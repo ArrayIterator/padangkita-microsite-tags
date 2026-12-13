@@ -26,9 +26,11 @@ define('PKMT_URL', plugin_dir_url(__FILE__));
 
 require_once PKMT_DIR . 'inc/Presets.php';
 require_once PKMT_DIR . 'inc/Blocks.php';
+require_once PKMT_DIR . 'inc/Templates.php';
 require_once PKMT_DIR . 'inc/Frontend.php';
 require_once PKMT_DIR . 'inc/Admin.php';
 require_once PKMT_DIR . 'inc/Updater.php';
 require_once PKMT_DIR . 'inc/Plugin.php';
 
+register_activation_hook(__FILE__, [Padangkita\MicrositeTags\Templates::class, 'install']);
 Padangkita\MicrositeTags\Plugin::boot();

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Padangkita\MicrositeTags;
 
+use Throwable;
 use WP_Query;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -16,7 +17,38 @@ final class Blocks
         self::$seen = [];
     }
 
+    private static function text(mixed $value): string
+    {
+        return is_scalar($value) ? (string)$value : '';
+    }
+
+    private static function guard(string $name, callable $render): string
+    {
+        try {
+            return (string)$render();
+        } catch (Throwable $error) {
+            Frontend::logError('block ' . $name, $error);
+            $editor = (function_exists('wp_doing_rest') && wp_doing_rest())
+                || (function_exists('is_admin') && is_admin());
+            if (!$editor) {
+                throw $error;
+            }
+            return '<div class="pkmt-preview-error" role="alert"><p>'
+                . esc_html__('This block could not be rendered. Check its settings.', 'padangkita-microsite-tags')
+                . '</p></div>';
+        }
+    }
+
     public static function register(): void
+    {
+        try {
+            self::registerBlocks();
+        } catch (Throwable $error) {
+            Frontend::logError('block registration', $error);
+        }
+    }
+
+    private static function registerBlocks(): void
     {
         wp_register_script(
             'pkmt-blocks',
@@ -77,14 +109,19 @@ final class Blocks
 
     public static function renderHero(array $attrs): string
     {
+        return self::guard('hero', static fn (): string => self::renderHeroInner($attrs));
+    }
+
+    private static function renderHeroInner(array $attrs): string
+    {
         $accent = in_array($attrs['accent'] ?? '', ['primary', 'secondary', 'accent'], true)
             ? $attrs['accent'] : 'primary';
-        $title = trim((string)($attrs['title'] ?? ''));
+        $title = trim(self::text($attrs['title'] ?? ''));
         if ($title === '' && function_exists('single_tag_title')) {
             $title = (string)single_tag_title('', false);
         }
-        $background = esc_url_raw((string)($attrs['backgroundImage'] ?? ''));
-        $logo = esc_url_raw((string)($attrs['logoUrl'] ?? ''));
+        $background = esc_url_raw(self::text($attrs['backgroundImage'] ?? ''));
+        $logo = esc_url_raw(self::text($attrs['logoUrl'] ?? ''));
         ob_start();
         ?>
         <header class="pkmt-hero pkmt-hero--<?php echo esc_attr($accent); ?><?php echo $background ? ' pkmt-hero--media' : ''; ?>"
@@ -94,11 +131,11 @@ final class Blocks
                     <img class="pkmt-hero__logo" src="<?php echo esc_url($logo); ?>" alt="">
                 <?php endif; ?>
                 <?php if (!empty($attrs['eyebrow'])) : ?>
-                    <p class="pkmt-hero__eyebrow"><?php echo esc_html($attrs['eyebrow']); ?></p>
+                    <p class="pkmt-hero__eyebrow"><?php echo esc_html(self::text($attrs['eyebrow'])); ?></p>
                 <?php endif; ?>
                 <h1 class="pkmt-hero__title"><?php echo esc_html($title); ?></h1>
                 <?php if (!empty($attrs['description'])) : ?>
-                    <p class="pkmt-hero__description"><?php echo esc_html($attrs['description']); ?></p>
+                    <p class="pkmt-hero__description"><?php echo esc_html(self::text($attrs['description'])); ?></p>
                 <?php endif; ?>
             </div>
         </header>
@@ -107,6 +144,11 @@ final class Blocks
     }
 
     public static function renderArticleList(array $attrs): string
+    {
+        return self::guard('article list', static fn (): string => self::renderArticleListInner($attrs));
+    }
+
+    private static function renderArticleListInner(array $attrs): string
     {
         $attrs = self::sanitizeListAttrs($attrs);
         $page = 1;
@@ -128,18 +170,18 @@ final class Blocks
         $pagination = ['none', 'pagination', 'load-more'];
         return [
             'uid' => sanitize_key((string)($attrs['uid'] ?? 'list')) ?: 'list',
-            'heading' => sanitize_text_field((string)($attrs['heading'] ?? '')),
-            'tagSlug' => sanitize_title((string)($attrs['tagSlug'] ?? '')),
-            'subtagSlug' => sanitize_title((string)($attrs['subtagSlug'] ?? '')),
+            'heading' => sanitize_text_field(self::text($attrs['heading'] ?? '')),
+            'tagSlug' => sanitize_title(self::text($attrs['tagSlug'] ?? '')),
+            'subtagSlug' => sanitize_title(self::text($attrs['subtagSlug'] ?? '')),
             'layout' => in_array($attrs['layout'] ?? '', $layouts, true) ? $attrs['layout'] : 'grid',
-            'count' => min(24, max(1, (int)($attrs['count'] ?? 6))),
+            'count' => min(24, max(1, is_scalar($attrs['count'] ?? null) ? (int)$attrs['count'] : 6)),
             'order' => in_array($attrs['order'] ?? '', $orders, true) ? $attrs['order'] : 'latest',
             'showImage' => !empty($attrs['showImage']),
             'showExcerpt' => !empty($attrs['showExcerpt']),
             'showDate' => !empty($attrs['showDate']),
             'showAuthor' => !empty($attrs['showAuthor']),
             'pagination' => in_array($attrs['pagination'] ?? '', $pagination, true) ? $attrs['pagination'] : 'none',
-            'manualIds' => sanitize_text_field((string)($attrs['manualIds'] ?? '')),
+            'manualIds' => sanitize_text_field(self::text($attrs['manualIds'] ?? '')),
         ];
     }
 
@@ -292,9 +334,14 @@ final class Blocks
 
     public static function renderTicker(array $attrs): string
     {
-        $raw = trim((string)($attrs['symbols'] ?? ''));
+        return self::guard('ticker', static fn (): string => self::renderTickerInner($attrs));
+    }
+
+    private static function renderTickerInner(array $attrs): string
+    {
+        $raw = trim(self::text($attrs['symbols'] ?? ''));
         if ($raw === '') {
-            $raw = (string)Plugin::settings()['ticker_symbols'];
+            $raw = self::text(Plugin::settings()['ticker_symbols'] ?? '');
         }
         $symbols = self::sanitizeSymbols($raw);
         if (!$symbols) {
@@ -324,9 +371,14 @@ final class Blocks
 
     public static function renderDisclaimer(array $attrs): string
     {
-        $text = trim((string)($attrs['text'] ?? ''));
+        return self::guard('disclaimer', static fn (): string => self::renderDisclaimerInner($attrs));
+    }
+
+    private static function renderDisclaimerInner(array $attrs): string
+    {
+        $text = trim(self::text($attrs['text'] ?? ''));
         if ($text === '') {
-            $text = (string)Plugin::settings()['disclaimer'];
+            $text = self::text(Plugin::settings()['disclaimer'] ?? '');
         }
         if ($text === '') {
             return '';
@@ -335,6 +387,15 @@ final class Blocks
     }
 
     public static function registerRoutes(): void
+    {
+        try {
+            self::registerRoutesInner();
+        } catch (Throwable $error) {
+            Frontend::logError('route registration', $error);
+        }
+    }
+
+    private static function registerRoutesInner(): void
     {
         register_rest_route('pkmt/v1', '/articles', [
             'methods' => 'GET',
@@ -350,18 +411,26 @@ final class Blocks
 
     public static function restArticles(WP_REST_Request $request): WP_REST_Response
     {
-        $decoded = json_decode((string)$request->get_param('attrs'), true);
-        $attrs = self::sanitizeListAttrs(is_array($decoded) ? $decoded : []);
-        $exclude = array_values(array_filter(array_map('absint', explode(',', (string)$request->get_param('exclude')))));
-        $result = self::queryArticles($attrs, 1, max(0, (int)$request->get_param('offset')), $exclude);
-        $html = '';
-        foreach ($result['posts'] as $post) {
-            $html .= self::renderCard($attrs, $post, false);
+        try {
+            $decoded = json_decode((string)$request->get_param('attrs'), true);
+            $attrs = self::sanitizeListAttrs(is_array($decoded) ? $decoded : []);
+            $exclude = array_values(array_filter(array_map(
+                'absint',
+                explode(',', (string)$request->get_param('exclude'))
+            )));
+            $result = self::queryArticles($attrs, 1, max(0, (int)$request->get_param('offset')), $exclude);
+            $html = '';
+            foreach ($result['posts'] as $post) {
+                $html .= self::renderCard($attrs, $post, false);
+            }
+            return new WP_REST_Response([
+                'html' => $html,
+                'ids' => array_map(static fn (object $p): int => (int)$p->ID, $result['posts']),
+                'hasMore' => count($result['posts']) >= $attrs['count'],
+            ]);
+        } catch (Throwable $error) {
+            Frontend::logError('article list load more', $error);
+            return new WP_REST_Response(['html' => '', 'ids' => [], 'hasMore' => false]);
         }
-        return new WP_REST_Response([
-            'html' => $html,
-            'ids' => array_map(static fn (object $p): int => (int)$p->ID, $result['posts']),
-            'hasMore' => count($result['posts']) >= $attrs['count'],
-        ]);
     }
 }

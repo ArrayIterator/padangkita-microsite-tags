@@ -21,6 +21,7 @@ if (file_exists($zipPath)) {
 $includes = [
     'padangkita-microsite-tags.php',
     'index.php',
+    'uninstall.php',
     'README.md',
     'CHANGELOG.md',
     'inc',

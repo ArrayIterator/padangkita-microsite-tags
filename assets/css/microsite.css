@@ -494,3 +494,14 @@ body.pkmt-drawer-disabled .menu-toggle {
 .pkmt-list--sidebar .pkmt-card__title {
   font-size: 0.95rem;
 }
+
+.pkmt-preview-error {
+  border: 1px solid var(--pkmt-accent, #b91c1c);
+  border-radius: 0.75rem;
+  margin: 2rem 0;
+  padding: 1rem 1.25rem;
+}
+
+.pkmt-preview-error p {
+  margin: 0;
+}
