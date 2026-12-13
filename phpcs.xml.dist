@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ruleset name="Padangkita Microsite Tags">
+    <description>Coding standard</description>
+    <arg name="extensions" value="php"/>
+    <arg name="encoding" value="UTF-8"/>
+    <rule ref="PSR12"/>
+    <file>padangkita-microsite-tags.php</file>
+    <file>inc/</file>
+    <file>templates/</file>
+    <file>release.php</file>
+    <exclude-pattern>*/vendor/*</exclude-pattern>
+    <exclude-pattern>*/releases/*</exclude-pattern>
+</ruleset>

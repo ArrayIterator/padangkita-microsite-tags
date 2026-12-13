@@ -1,0 +1,135 @@
+<?php
+declare(strict_types=1);
+
+namespace Padangkita\MicrositeTags;
+
+use stdClass;
+
+final class Updater
+{
+    public const RELEASE_URL = 'https://api.github.com/repos/ArrayIterator/padangkita-microsite-tags/releases/latest';
+    public const REPO_URL = 'https://github.com/ArrayIterator/padangkita-microsite-tags';
+    private const TRANSIENT = 'pkmt_update_release';
+
+    public static function clearCache(): void
+    {
+        delete_site_transient(self::TRANSIENT);
+    }
+
+    public static function parseRelease(array $release): ?array
+    {
+        $tag = (string)($release['tag_name'] ?? '');
+        $version = ltrim(trim($tag), 'vV');
+        if ($version === '' || preg_match('/^\d+\.\d+\.\d+/', $version) !== 1) {
+            return null;
+        }
+        $package = '';
+        $fallback = '';
+        foreach (($release['assets'] ?? []) as $asset) {
+            if (!is_array($asset)) {
+                continue;
+            }
+            $name = (string)($asset['name'] ?? '');
+            $url = (string)($asset['browser_download_url'] ?? '');
+            if ($url === '' || !str_ends_with(strtolower($name), '.zip')) {
+                continue;
+            }
+            if (str_starts_with($name, 'padangkita-microsite-tags-')) {
+                $package = $url;
+                break;
+            }
+            $fallback = $fallback !== '' ? $fallback : $url;
+        }
+        $package = $package !== '' ? $package : $fallback;
+        if ($package === '') {
+            return null;
+        }
+        return [
+            'version' => $version,
+            'package' => $package,
+            'url' => (string)($release['html_url'] ?? self::REPO_URL),
+            'body' => (string)($release['body'] ?? ''),
+        ];
+    }
+
+    public static function isNewer(string $current, string $remote): bool
+    {
+        return version_compare($current, $remote, '<');
+    }
+
+    private static function latestRelease(): ?array
+    {
+        $cached = get_site_transient(self::TRANSIENT);
+        if (is_array($cached) && isset($cached['time']) && time() - (int)$cached['time'] < 15 * MINUTE_IN_SECONDS) {
+            return is_array($cached['release'] ?? null) ? $cached['release'] : null;
+        }
+        $response = wp_remote_get(self::RELEASE_URL, [
+            'timeout' => 5,
+            'headers' => ['Accept' => 'application/vnd.github+json'],
+        ]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+            set_site_transient(self::TRANSIENT, ['time' => time(), 'release' => null], 15 * MINUTE_IN_SECONDS);
+            return null;
+        }
+        $decoded = json_decode(wp_remote_retrieve_body($response), true);
+        $release = is_array($decoded) ? self::parseRelease($decoded) : null;
+        set_site_transient(self::TRANSIENT, ['time' => time(), 'release' => $release], 15 * MINUTE_IN_SECONDS);
+        return $release;
+    }
+
+    public static function checkForUpdates(mixed $transient): mixed
+    {
+        if (!is_object($transient) || empty($transient->checked)) {
+            return $transient;
+        }
+        $basename = plugin_basename(PKMT_FILE);
+        if (is_array($transient->response ?? null)) {
+            unset($transient->response[$basename]);
+        }
+        $release = self::latestRelease();
+        if (!$release || !self::isNewer(PKMT_VERSION, $release['version'])) {
+            return $transient;
+        }
+        $update = new stdClass();
+        $update->id = self::REPO_URL;
+        $update->slug = 'padangkita-microsite-tags';
+        $update->plugin = $basename;
+        $update->version = PKMT_VERSION;
+        $update->new_version = $release['version'];
+        $update->url = $release['url'];
+        $update->package = $release['package'];
+        $update->requires = '6.5';
+        $update->requires_php = '8.3';
+        $update->tested = '6.8';
+        if (!is_array($transient->response ?? null)) {
+            $transient->response = [];
+        }
+        $transient->response[$basename] = $update;
+        return $transient;
+    }
+
+    public static function pluginApi(mixed $result, mixed $action = null, mixed $args = null): mixed
+    {
+        if ($action !== 'plugin_information' || !is_object($args) || ($args->slug ?? '') !== 'padangkita-microsite-tags') {
+            return $result;
+        }
+        $release = self::latestRelease();
+        $info = new stdClass();
+        $info->name = 'Custom Microsite Tags for Padangkita Theme';
+        $info->slug = 'padangkita-microsite-tags';
+        $info->version = $release['version'] ?? PKMT_VERSION;
+        $info->author = '<a href="https://padangkita.com">Padangkita</a>';
+        $info->homepage = self::REPO_URL;
+        $info->requires = '6.5';
+        $info->requires_php = '8.3';
+        $info->tested = '6.8';
+        $info->download_link = $release['package'] ?? '';
+        $info->sections = [
+            'description' => '<p>Turns a tag archive into a microsite with a block template builder, without changing the tag URL.</p>',
+            'changelog' => $release && $release['body'] !== ''
+                ? '<pre>' . esc_html($release['body']) . '</pre>'
+                : '<p>See the GitHub release notes.</p>',
+        ];
+        return $info;
+    }
+}

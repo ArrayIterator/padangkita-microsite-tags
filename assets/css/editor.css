@@ -1,0 +1,25 @@
+.editor-styles-wrapper {
+  background: var(--palette-background-color, #fff);
+  color: var(--palette-text-color, #202b3c);
+}
+
+.editor-styles-wrapper .is-root-container {
+  margin-inline: auto;
+  max-width: 1360px;
+  padding-inline: clamp(1rem, 3.2vw, 2.75rem);
+  width: 100%;
+}
+
+.editor-styles-wrapper .wp-block {
+  max-width: 100%;
+}
+
+.editor-styles-wrapper .wp-block[data-align="wide"],
+.editor-styles-wrapper .wp-block[data-align="full"] {
+  max-width: 100%;
+}
+
+.editor-styles-wrapper .pkmt-hero--media {
+  margin-inline: 0;
+  width: 100%;
+}
