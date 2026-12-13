@@ -16,10 +16,25 @@ jobs:
         with:
           php-version: '8.3'
           extensions: zip
+          tools: phpcs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Check tag matches plugin version
         run: |
           version="$(grep -Eo 'Version: [0-9]+\.[0-9]+\.[0-9]+' padangkita-microsite-tags.php | awk '{print $2}')"
           test "v$version" = "$GITHUB_REF_NAME"
+      - name: PHP lint
+        run: find . -name '*.php' -not -path './releases/*' -print0 | xargs -0 -n1 php -l
+      - name: Tests
+        run: php tests/run.php
+      - name: JavaScript check
+        run: |
+          node --check assets/js/blocks.js
+          node --check assets/js/frontend.js
+          node --check assets/js/builder.js
+      - name: PHPCS
+        run: phpcs --standard=phpcs.xml.dist
       - name: Build package
         run: php release.php
       - name: Publish release
