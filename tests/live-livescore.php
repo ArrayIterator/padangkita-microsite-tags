@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 // Manual live check: php tests/live-livescore.php eng.1 esp.1 idn.1
-// Fetches the real ESPN public JSON and a real club logo, then proves
+// Prefix a league with ss: to fetch the real SportScore fallback instead.
+// Fetches the real provider public JSON and a real club logo, then proves
 // parse, upsert and query against an in-memory table.
 
 error_reporting(E_ALL);
@@ -314,11 +315,21 @@ use Padangkita\MicrositeTags\Livescore;
 $leagues = array_slice($argv, 1) ?: ['eng.1', 'esp.1', 'idn.1'];
 $failed = 0;
 foreach ($leagues as $league) {
-    $result = Livescore::syncLeague($league, true);
+    if (str_starts_with($league, 'ss:')) {
+        $league = substr($league, 3);
+        try {
+            $rows = Livescore::fetchSportScoreLeague($league, true);
+            $result = ['ok' => $rows !== [], 'count' => Livescore::upsertRows($rows), 'error' => '', 'source' => 'sportscore'];
+        } catch (Throwable $error) {
+            $result = ['ok' => false, 'count' => 0, 'error' => $error->getMessage(), 'source' => 'sportscore'];
+        }
+    } else {
+        $result = Livescore::syncLeague($league, true);
+    }
     $today = Livescore::queryMatches(['leagueSlug' => $league, 'mode' => 'today', 'limit' => 24]);
     $results = Livescore::queryMatches(['leagueSlug' => $league, 'mode' => 'results', 'limit' => 5]);
     $sample = $today[0] ?? $results[0] ?? null;
-    echo $league . ': sync ok=' . ($result['ok'] ? 'yes' : 'no')
+    echo $league . ' [' . ($result['source'] ?? 'espn') . ']: sync ok=' . ($result['ok'] ? 'yes' : 'no')
         . ' upserted=' . $result['count']
         . ' today=' . count($today)
         . ' results=' . count($results)

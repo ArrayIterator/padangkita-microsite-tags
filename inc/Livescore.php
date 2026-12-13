@@ -18,11 +18,14 @@ final class Livescore
     public const SYNC_HOOK = 'pkmt_livescore_sync';
     public const CLEANUP_HOOK = 'pkmt_livescore_cleanup';
     private const SOURCE = 'espn';
+    private const SOURCE_SPORTSCORE = 'sportscore';
+    private const SPORTSCORE_SEED_THROTTLE = 900;
+    private const SPORTSCORE_MAX_TEAMS = 24;
     private const SYNC_THROTTLE = 50;
     private const CACHE_TTL = 20;
     private const MAX_EVENTS = 100;
     private const MAX_BODY = 2097152;
-    private const LOGO_HOSTS = ['a.espncdn.com'];
+    private const LOGO_HOSTS = ['a.espncdn.com', 'img.thesports.com'];
     private const LOGO_MAX_BYTES = 262144;
     private const LOGO_MAX_PER_SYNC = 40;
     private static array $renderedKeys = [];
@@ -73,6 +76,26 @@ final class Livescore
             'mys.1' => 'Malaysian Super League',
             'ind.1' => 'Indian Super League',
         ];
+    }
+
+    public static function sportScoreSlug(string $leagueSlug): string
+    {
+        return [
+            'eng.1' => 'english-premier-league',
+            'esp.1' => 'spanish-la-liga',
+            'ger.1' => 'bundesliga',
+            'ita.1' => 'italian-serie-a',
+            'fra.1' => 'french-ligue-1',
+            'uefa.champions' => 'uefa-champions-league',
+            'uefa.europa' => 'uefa-europa-league',
+            'usa.1' => 'united-states-major-league-soccer',
+            'idn.1' => 'indonesian-super-league',
+            'jpn.1' => 'japanese-j1-league',
+            'bra.1' => 'brazilian-serie-a',
+            'mex.1' => 'mexico-liga-mx',
+            'sco.1' => 'scottish-premiership',
+            'bel.1' => 'belgian-pro-league',
+        ][$leagueSlug] ?? '';
     }
 
     public static function searchLeagues(string $query): array
@@ -385,6 +408,31 @@ final class Livescore
         ];
     }
 
+    private static function fetchJson(string $url, string $label): array
+    {
+        $response = wp_remote_get($url, [
+            'timeout' => 6,
+            'redirection' => 2,
+            'headers' => ['Accept' => 'application/json'],
+        ]);
+        if (is_wp_error($response)) {
+            throw new RuntimeException($label . ' request failed.');
+        }
+        $code = (int)wp_remote_retrieve_response_code($response);
+        if ($code !== 200) {
+            throw new RuntimeException($label . ' request returned HTTP ' . $code . '.');
+        }
+        $body = (string)wp_remote_retrieve_body($response);
+        if ($body === '' || strlen($body) > self::MAX_BODY) {
+            throw new RuntimeException($label . ' payload size is invalid.');
+        }
+        $decoded = json_decode($body, true);
+        if (!is_array($decoded)) {
+            throw new RuntimeException($label . ' payload is not valid JSON.');
+        }
+        return $decoded;
+    }
+
     public static function fetchLeague(string $leagueSlug): array
     {
         if (!isset(self::leagues()[$leagueSlug])) {
@@ -395,31 +443,182 @@ final class Livescore
             $url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/'
                 . rawurlencode($leagueSlug) . '/scoreboard?limit=' . self::MAX_EVENTS
                 . '&dates=' . $date;
-            $response = wp_remote_get($url, [
-                'timeout' => 6,
-                'redirection' => 2,
-                'headers' => ['Accept' => 'application/json'],
-            ]);
-            if (is_wp_error($response)) {
-                throw new RuntimeException('Scoreboard request failed.');
-            }
-            $code = (int)wp_remote_retrieve_response_code($response);
-            if ($code !== 200) {
-                throw new RuntimeException('Scoreboard request returned HTTP ' . $code . '.');
-            }
-            $body = (string)wp_remote_retrieve_body($response);
-            if ($body === '' || strlen($body) > self::MAX_BODY) {
-                throw new RuntimeException('Scoreboard payload size is invalid.');
-            }
-            $decoded = json_decode($body, true);
-            if (!is_array($decoded)) {
-                throw new RuntimeException('Scoreboard payload is not valid JSON.');
-            }
+            $decoded = self::fetchJson($url, 'Scoreboard');
             foreach (self::parseScoreboard($decoded, $leagueSlug) as $row) {
                 $rows[$row['external_id']] = $row;
             }
         }
         return array_slice(array_values($rows), 0, self::MAX_EVENTS);
+    }
+
+    public static function parseSportScoreMatches(array $data, string $leagueSlug): array
+    {
+        $competitionSlug = self::sportScoreSlug($leagueSlug);
+        if ($competitionSlug === '' || !isset($data['matches']) || !is_array($data['matches'])) {
+            throw new RuntimeException('SportScore payload has no matches list.');
+        }
+        $rows = [];
+        foreach (array_slice($data['matches'], 0, 200) as $match) {
+            if (!is_array($match) || (string)($match['competition_slug'] ?? '') !== $competitionSlug) {
+                continue;
+            }
+            $homeName = sanitize_text_field((string)($match['home'] ?? ''));
+            $awayName = sanitize_text_field((string)($match['away'] ?? ''));
+            $time = (string)($match['time'] ?? '');
+            if ($homeName === '' || $awayName === '' || $time === '') {
+                continue;
+            }
+            try {
+                $kickoff = new DateTimeImmutable($time);
+            } catch (Throwable) {
+                continue;
+            }
+            $statusRaw = strtolower(sanitize_text_field((string)($match['status'] ?? 'upcoming')));
+            $status = match ($statusRaw) {
+                'live', 'in_progress', 'inprogress', 'playing' => 'live',
+                'finished', 'ended', 'full_time', 'fulltime' => 'finished',
+                default => 'scheduled',
+            };
+            $minute = '';
+            if ($status === 'live' && isset($match['live_minute']) && is_numeric($match['live_minute'])) {
+                $minute = (string)(int)$match['live_minute'] . "'";
+            }
+            $detail = sanitize_text_field((string)($match['status_text'] ?? ''));
+            if ($status === 'finished' && ($detail === '' || strtolower($detail) === 'finished')) {
+                $detail = 'FT';
+            }
+            $urlPath = trim((string)($match['url'] ?? ''), '/');
+            $externalId = $urlPath !== '' ? basename($urlPath) : '';
+            if ($externalId === '') {
+                $externalId = hash('sha256', implode('|', [
+                    $competitionSlug, $time, $homeName, $awayName,
+                ]));
+            }
+            $logo = static function (mixed $value): string {
+                $url = esc_url_raw(is_scalar($value) ? (string)$value : '');
+                return str_starts_with($url, 'https://') ? substr($url, 0, 500) : '';
+            };
+            $score = static fn (mixed $value): ?int => is_numeric($value) ? (int)$value : null;
+            $homeScore = $status === 'scheduled' ? null : $score($match['home_score'] ?? null);
+            $awayScore = $status === 'scheduled' ? null : $score($match['away_score'] ?? null);
+            $rows[$externalId] = [
+                'source' => self::SOURCE_SPORTSCORE,
+                'external_id' => substr(sanitize_text_field($externalId), 0, 64),
+                'league_slug' => $leagueSlug,
+                'league_name' => substr(
+                    sanitize_text_field((string)($match['competition'] ?? self::leagues()[$leagueSlug])),
+                    0,
+                    190
+                ),
+                'home_id' => substr(sanitize_text_field((string)($match['home_slug'] ?? '')), 0, 64),
+                'home_name' => substr($homeName, 0, 190),
+                'home_logo' => $logo($match['home_logo'] ?? ''),
+                'away_id' => substr(sanitize_text_field((string)($match['away_slug'] ?? '')), 0, 64),
+                'away_name' => substr($awayName, 0, 190),
+                'away_logo' => $logo($match['away_logo'] ?? ''),
+                'home_score' => $homeScore,
+                'away_score' => $awayScore,
+                'status' => $status,
+                'status_detail' => substr($detail, 0, 120),
+                'minute' => substr($minute, 0, 20),
+                'kickoff_at' => $kickoff->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s'),
+                'updated_at' => self::now(),
+            ];
+        }
+        return array_slice(array_values($rows), 0, self::MAX_EVENTS);
+    }
+
+    private static function nearestRows(array $rows): array
+    {
+        $now = time();
+        $rows = array_values($rows);
+        usort($rows, static function (array $a, array $b) use ($now): int {
+            $aTime = strtotime($a['kickoff_at'] . ' UTC') ?: $now;
+            $bTime = strtotime($b['kickoff_at'] . ' UTC') ?: $now;
+            return abs($aTime - $now) <=> abs($bTime - $now);
+        });
+        return array_slice($rows, 0, self::MAX_EVENTS);
+    }
+
+    private static function sportScoreUrl(string $endpoint, array $params): string
+    {
+        $host = parse_url(home_url('/'), PHP_URL_HOST);
+        $params['src'] = is_string($host) && $host !== '' ? $host : 'padangkita-microsite-tags';
+        return 'https://sportscore.com/api/widget/' . $endpoint . '/?'
+            . http_build_query($params, '', '&', PHP_QUERY_RFC3986);
+    }
+
+    private static function sportScoreSeedDue(string $leagueSlug): bool
+    {
+        $last = (int)get_option(
+            'pkmt_livescore_sportscore_seed_' . str_replace('.', '_', $leagueSlug),
+            0
+        );
+        return $last <= 0 || time() - $last >= self::SPORTSCORE_SEED_THROTTLE;
+    }
+
+    public static function fetchSportScoreLeague(string $leagueSlug, bool $allowSeed = true): array
+    {
+        $competitionSlug = self::sportScoreSlug($leagueSlug);
+        if ($competitionSlug === '') {
+            throw new RuntimeException('SportScore has no mapping for this league.');
+        }
+        $data = self::fetchJson(self::sportScoreUrl('matches', [
+            'sport' => 'football',
+            'limit' => 50,
+        ]), 'SportScore');
+        $rows = [];
+        foreach (self::parseSportScoreMatches($data, $leagueSlug) as $row) {
+            $rows[$row['external_id']] = $row;
+        }
+        if ($rows || !$allowSeed || !self::sportScoreSeedDue($leagueSlug)) {
+            return self::nearestRows($rows);
+        }
+        update_option(
+            'pkmt_livescore_sportscore_seed_' . str_replace('.', '_', $leagueSlug),
+            time(),
+            false
+        );
+        $standings = self::fetchJson(self::sportScoreUrl('standings', [
+            'sport' => 'football',
+            'slug' => $competitionSlug,
+        ]), 'SportScore standings');
+        if (
+            (string)($standings['competition_slug'] ?? '') !== $competitionSlug
+            || !isset($standings['tables']) || !is_array($standings['tables'])
+        ) {
+            throw new RuntimeException('SportScore standings payload is invalid.');
+        }
+        $teams = [];
+        foreach ($standings['tables'] as $table) {
+            foreach (is_array($table['rows'] ?? null) ? $table['rows'] : [] as $row) {
+                $slug = sanitize_text_field((string)($row['team_slug'] ?? ''));
+                if ($slug !== '') {
+                    $teams[$slug] = true;
+                }
+                if (count($teams) >= self::SPORTSCORE_MAX_TEAMS) {
+                    break 2;
+                }
+            }
+        }
+        foreach (array_keys($teams) as $teamSlug) {
+            try {
+                $team = self::fetchJson(self::sportScoreUrl('team', [
+                    'sport' => 'football',
+                    'slug' => $teamSlug,
+                    'limit' => 50,
+                ]), 'SportScore team');
+                foreach (self::parseSportScoreMatches($team, $leagueSlug) as $row) {
+                    $rows[$row['external_id']] = $row;
+                }
+            } catch (Throwable $error) {
+                Frontend::logError('livescore SportScore team ' . $teamSlug, $error);
+            }
+            if (count($rows) >= self::MAX_EVENTS) {
+                break;
+            }
+        }
+        return self::nearestRows($rows);
     }
 
 
@@ -486,8 +685,8 @@ final class Livescore
                 $image === false
                 || (int)($image[0] ?? 0) < 1
                 || (int)($image[1] ?? 0) < 1
-                || (int)$image[0] > 1024
-                || (int)$image[1] > 1024
+                || (int)$image[0] > 2048
+                || (int)$image[1] > 2048
                 || strtolower((string)($image['mime'] ?? '')) !== $contentType
             ) {
                 return '';
@@ -612,14 +811,37 @@ final class Livescore
                     return ['ok' => true, 'skipped' => true, 'count' => 0, 'error' => ''];
                 }
                 update_option(self::lastAttemptKey($leagueSlug), time(), false);
-                $rows = self::fetchLeague($leagueSlug);
+                $source = self::SOURCE;
+                try {
+                    $rows = self::fetchLeague($leagueSlug);
+                } catch (Throwable $espnError) {
+                    if (self::sportScoreSlug($leagueSlug) === '') {
+                        throw $espnError;
+                    }
+                    try {
+                        $rows = self::fetchSportScoreLeague($leagueSlug, $force);
+                    } catch (Throwable $fallbackError) {
+                        Frontend::logError('livescore SportScore fallback ' . $leagueSlug, $fallbackError);
+                        throw $espnError;
+                    }
+                    if (!$rows) {
+                        throw $espnError;
+                    }
+                    $source = self::SOURCE_SPORTSCORE;
+                    Frontend::logError('livescore ESPN fallback ' . $leagueSlug, $espnError);
+                }
                 $count = self::upsertRows($rows);
+                update_option(
+                    'pkmt_livescore_source_' . str_replace('.', '_', $leagueSlug),
+                    $source,
+                    false
+                );
                 update_option(
                     'pkmt_livescore_success_' . str_replace('.', '_', $leagueSlug),
                     time(),
                     false
                 );
-                return ['ok' => true, 'skipped' => false, 'count' => $count, 'error' => ''];
+                return ['ok' => true, 'skipped' => false, 'count' => $count, 'error' => '', 'source' => $source];
             } finally {
                 self::releaseLock($lockKey, $lock);
             }
@@ -814,6 +1036,7 @@ final class Livescore
     {
         return [
             'externalId' => (string)($data['external_id'] ?? ''),
+            'source' => (string)($data['source'] ?? self::SOURCE),
             'leagueSlug' => (string)($data['league_slug'] ?? ''),
             'leagueName' => (string)($data['league_name'] ?? ''),
             'homeId' => (string)($data['home_id'] ?? ''),
@@ -960,11 +1183,23 @@ final class Livescore
                         )); ?>
                     <?php endif; ?>
                 </span>
-                <span><?php esc_html_e('Scores: ESPN', 'padangkita-microsite-tags'); ?></span>
+                <span data-pkmt-livescore-attribution><?php echo self::attributionHtml($matches); ?></span>
             </p>
         </section>
         <?php
         return (string)ob_get_clean();
+    }
+
+    public static function attributionHtml(array $matches): string
+    {
+        foreach ($matches as $match) {
+            if (($match['source'] ?? '') === self::SOURCE_SPORTSCORE) {
+                return '<a href="https://sportscore.com/" target="_blank" rel="noopener">'
+                    . esc_html__('Powered by SportScore', 'padangkita-microsite-tags')
+                    . '</a>';
+            }
+        }
+        return esc_html__('Scores: ESPN', 'padangkita-microsite-tags');
     }
 
     public static function renderMatches(array $matches, array $attrs, string $notice = ''): string
@@ -1063,6 +1298,7 @@ final class Livescore
                 'matches' => $matches,
                 'html' => self::renderMatches($matches, $attrs, $display['notice']),
                 'notice' => $display['notice'],
+                'attributionHtml' => self::attributionHtml($matches),
                 'updatedAt' => $updated,
                 'league' => $attrs['leagueSlug'],
                 'mode' => $attrs['mode'],

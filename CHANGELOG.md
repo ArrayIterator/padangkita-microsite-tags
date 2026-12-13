@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Livescore falls back to the SportScore public API when ESPN rejects the server request, filtering by mapped competition slug and seeding fixtures from standings and team schedules when the live list has no matches for the league.
+- SportScore rows are stored in the same livescore table with visible Powered by SportScore attribution, cached club logos from the approved image host, throttled seeding and last-good fallback.
+
 ## 0.2.2
 
 - Livescore sync lock uses an atomic option instead of a non-existent transient function, so ESPN sync runs on real WordPress.

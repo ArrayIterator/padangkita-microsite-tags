@@ -1490,14 +1490,82 @@ $matchesAgain = Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'liv
 check('upsert updates without duplicates and reuses cached logos',
     $syncAgain['ok'] && count($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches']) === 2
     && $matchesAgain[0]['homeScore'] === 3);
-$GLOBALS['pkmt_remote_queue'] = [['code' => 403, 'body' => 'Forbidden', 'headers' => []]];
+$sportScoreBody = (string)json_encode([
+    'sport' => 'football', 'count' => 2, 'updated' => gmdate('c'),
+    'matches' => [
+        [
+            'home' => 'Arsenal', 'away' => 'AFC Bournemouth',
+            'home_logo' => 'https://img.thesports.com/football/team/arsenal.png',
+            'away_logo' => 'https://img.thesports.com/football/team/bournemouth.png',
+            'home_score' => '4', 'away_score' => '1', 'status' => 'finished',
+            'status_text' => 'Finished', 'live_minute' => null,
+            'time' => gmdate('Y-m-d\TH:i:s+00:00', time() - 3600),
+            'competition' => 'English Premier League',
+            'competition_slug' => 'english-premier-league',
+            'home_slug' => 'arsenal', 'away_slug' => 'bournemouth-afc',
+            'url' => '/football/match/bournemouth-afc-vs-arsenal/ss401/',
+        ],
+        [
+            'home' => 'Other', 'away' => 'Elsewhere', 'home_score' => '1', 'away_score' => '0',
+            'status' => 'finished', 'status_text' => 'Finished', 'live_minute' => null,
+            'time' => gmdate('Y-m-d\TH:i:s+00:00', time() - 3600),
+            'competition' => 'Other League', 'competition_slug' => 'other-league',
+            'home_slug' => 'other', 'away_slug' => 'elsewhere',
+            'url' => '/football/match/elsewhere-vs-other/ss999/',
+        ],
+    ],
+]);
+check('sportscore mapping covers required leagues',
+    Livescore::sportScoreSlug('eng.1') === 'english-premier-league'
+    && Livescore::sportScoreSlug('esp.1') === 'spanish-la-liga'
+    && Livescore::sportScoreSlug('ger.1') === 'bundesliga'
+    && Livescore::sportScoreSlug('ita.1') === 'italian-serie-a'
+    && Livescore::sportScoreSlug('fra.1') === 'french-ligue-1'
+    && Livescore::sportScoreSlug('uefa.champions') === 'uefa-champions-league'
+    && Livescore::sportScoreSlug('uefa.europa') === 'uefa-europa-league'
+    && Livescore::sportScoreSlug('usa.1') === 'united-states-major-league-soccer'
+    && Livescore::sportScoreSlug('idn.1') === 'indonesian-super-league'
+    && Livescore::sportScoreSlug('jpn.1') === 'japanese-j1-league'
+    && Livescore::sportScoreSlug('bra.1') === 'brazilian-serie-a'
+    && Livescore::sportScoreSlug('mex.1') === 'mexico-liga-mx'
+    && Livescore::sportScoreSlug('sco.1') === 'scottish-premiership'
+    && Livescore::sportScoreSlug('bel.1') === 'belgian-pro-league');
+$parsedSportScore = Livescore::parseSportScoreMatches(json_decode($sportScoreBody, true), 'eng.1');
+check('sportscore parse filters competition and normalizes row',
+    count($parsedSportScore) === 1 && $parsedSportScore[0]['source'] === 'sportscore'
+    && $parsedSportScore[0]['external_id'] === 'ss401'
+    && $parsedSportScore[0]['home_score'] === 4
+    && $parsedSportScore[0]['status'] === 'finished');
+$GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 403, 'body' => 'Forbidden', 'headers' => []],
+    ['code' => 200, 'body' => $sportScoreBody, 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $png, 'headers' => ['content-type' => 'image/png']],
+    ['code' => 200, 'body' => $png, 'headers' => ['content-type' => 'image/png']],
+];
 $sync403 = Livescore::syncLeague('eng.1', true);
-check('403 keeps last good livescore', !$sync403['ok']
-    && Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10])[0]['homeScore'] === 3);
-$GLOBALS['pkmt_remote_queue'] = [['code' => 200, 'body' => '{broken', 'headers' => []]];
+$sportScoreMatches = Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'results', 'limit' => 10]);
+check('espn 403 falls back to sportscore with cached thesports logos',
+    $sync403['ok'] && ($sync403['source'] ?? '') === 'sportscore'
+    && $sportScoreMatches[0]['source'] === 'sportscore'
+    && $sportScoreMatches[0]['homeScore'] === 4
+    && str_contains($sportScoreMatches[0]['homeLogo'], '/padangkita-microsite-tags/logos/')
+    && !str_contains($sportScoreMatches[0]['homeLogo'], 'thesports.com'));
+check('sportscore attribution is visible dofollow link',
+    str_contains(Livescore::attributionHtml($sportScoreMatches), 'Powered by SportScore')
+    && str_contains(Livescore::attributionHtml($sportScoreMatches), 'href="https://sportscore.com/"')
+    && !str_contains(Livescore::attributionHtml($sportScoreMatches), 'nofollow'));
+$GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 200, 'body' => '{broken', 'headers' => []],
+    ['code' => 503, 'body' => 'Down', 'headers' => []],
+];
 $syncBroken = Livescore::syncLeague('eng.1', true);
-check('broken JSON keeps last good livescore', !$syncBroken['ok']
-    && Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10])[0]['homeScore'] === 3);
+check('broken JSON and fallback failure keeps last good livescore', !$syncBroken['ok']
+    && Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'results', 'limit' => 10])[0]['homeScore'] === 4);
+foreach ($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] as $rowId => $row) {
+    if ($row->source === 'sportscore') {
+        unset($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'][$rowId]);
+    }
+}
 
 check('logo invalid host fallback', Livescore::cacheLogo('https://evil.test/logo.png') === '');
 $GLOBALS['pkmt_remote_queue'] = [[
@@ -1615,7 +1683,10 @@ check('admin preview syncs selected league despite recent attempt when table emp
     str_contains($previewHtml, 'Arsenal') && !str_contains($previewHtml, 'No matches'));
 check('duplicate livescore league and mode renders once', $duplicateHtml === '');
 $GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] = [];
-$GLOBALS['pkmt_remote_queue'] = [['code' => 403, 'body' => 'Forbidden', 'headers' => []]];
+$GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 403, 'body' => 'Forbidden', 'headers' => []],
+    ['code' => 503, 'body' => 'Down', 'headers' => []],
+];
 Livescore::resetRendered();
 $sampleHtml = Livescore::render(['leagueSlug' => 'eng.1', 'mode' => 'today', 'limit' => 10]);
 check('sample preview is clearly labelled', str_contains($sampleHtml, 'Sample preview only')
@@ -1736,6 +1807,7 @@ $po = (string)file_get_contents(__DIR__ . '/../languages/padangkita-microsite-ta
 check('i18n catalog contains livescore and page strings',
     str_contains($pot, 'msgid "Microsite Livescore"')
     && str_contains($pot, 'msgid "Search leagues"')
+    && str_contains($pot, 'msgid "Powered by SportScore"')
     && str_contains($po, 'msgid "Microsite Livescore"'));
 $blocksJs = (string)file_get_contents(__DIR__ . '/../assets/js/blocks.js');
 $adminPhp = (string)file_get_contents(__DIR__ . '/../inc/Admin.php');

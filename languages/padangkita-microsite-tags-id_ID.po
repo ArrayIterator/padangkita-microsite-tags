@@ -332,6 +332,9 @@ msgstr "Simpan pengaturan"
 msgid "Saved."
 msgstr ""
 
+msgid "Powered by SportScore"
+msgstr "Didukung oleh SportScore"
+
 msgid "Scores: ESPN"
 msgstr "Skor: ESPN"
 

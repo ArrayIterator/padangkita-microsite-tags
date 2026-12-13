@@ -96,6 +96,7 @@
     document.querySelectorAll('[data-pkmt-livescore]').forEach(function (box) {
       var items = box.querySelector('[data-pkmt-livescore-items]');
       var updated = box.querySelector('[data-pkmt-livescore-updated]');
+      var attribution = box.querySelector('[data-pkmt-livescore-attribution]');
       if (!items || !window.pkmtData || !window.pkmtData.livescoreUrl) {
         return;
       }
@@ -131,6 +132,9 @@
           .then(function (data) {
             if (data.html) {
               items.innerHTML = data.html;
+            }
+            if (attribution && data.attributionHtml) {
+              attribution.innerHTML = data.attributionHtml;
             }
             if (updated && data.updatedAt) {
               updated.textContent = (window.pkmtData.updatedLabel || 'Updated %s UTC').replace('%s', data.updatedAt);

@@ -331,6 +331,9 @@ msgstr ""
 msgid "Saved."
 msgstr ""
 
+msgid "Powered by SportScore"
+msgstr ""
+
 msgid "Scores: ESPN"
 msgstr ""
 
