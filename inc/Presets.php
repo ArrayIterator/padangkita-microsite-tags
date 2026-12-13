@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Padangkita\MicrositeTags;
@@ -73,7 +74,7 @@ final class Presets
             'accent' => 'primary',
         ]);
         if ($data['ticker']) {
-            $blocks[] = self::block('padangkita/microsite-ticker', ['symbols' => '']);
+            $blocks[] = self::block('padangkita/microsite-ticker', ['symbols' => Blocks::DEFAULT_SYMBOLS]);
         }
         foreach ($data['sections'] as $index => $section) {
             $blocks[] = self::block('padangkita/microsite-article-list', [
@@ -93,7 +94,7 @@ final class Presets
             ]);
         }
         if ($data['disclaimer']) {
-            $blocks[] = self::block('padangkita/microsite-disclaimer', ['text' => '']);
+            $blocks[] = self::block('padangkita/microsite-disclaimer', ['text' => Blocks::DEFAULT_DISCLAIMER]);
         }
         return implode("\n\n", $blocks);
     }

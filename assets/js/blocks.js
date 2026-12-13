@@ -234,7 +234,7 @@
           el(PanelBody, { title: __('Ticker', 'padangkita-microsite-tags'), initialOpen: true },
             text(__('Symbols', 'padangkita-microsite-tags'), a.symbols, function (value) {
               props.setAttributes({ symbols: value });
-            }, __('Comma separated TradingView symbols. Empty uses the plugin setting.', 'padangkita-microsite-tags'))
+            }, __('Comma separated TradingView symbols. Empty uses the block default.', 'padangkita-microsite-tags'))
           )
         ),
         preview('padangkita/microsite-ticker', a)
@@ -255,7 +255,7 @@
             el(TextareaControl, {
               label: __('Text', 'padangkita-microsite-tags'),
               value: a.text || '',
-              help: __('Empty uses the plugin setting.', 'padangkita-microsite-tags'),
+              help: __('Empty uses the block default.', 'padangkita-microsite-tags'),
               onChange: function (value) { props.setAttributes({ text: value }); }
             })
           )

@@ -1,4 +1,5 @@
 <?php
+
 /**
  * Plugin Name: Custom Microsite Tags for Padangkita Theme
  * Plugin URI: https://github.com/ArrayIterator/padangkita-microsite-tags
@@ -13,6 +14,7 @@
  * Text Domain: padangkita-microsite-tags
  * Domain Path: /languages
  */
+
 declare(strict_types=1);
 
 if (!defined('ABSPATH')) {

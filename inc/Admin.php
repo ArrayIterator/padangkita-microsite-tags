@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Padangkita\MicrositeTags;
@@ -18,16 +19,46 @@ final class Admin
             'dashicons-layout',
             58
         );
-        add_submenu_page('pkmt', __('Templates', 'padangkita-microsite-tags'), __('Templates', 'padangkita-microsite-tags'),
-            'manage_options', 'pkmt', [self::class, 'templatesPage']);
-        add_submenu_page('pkmt', __('Create from Tag', 'padangkita-microsite-tags'), __('Create from Tag', 'padangkita-microsite-tags'),
-            'manage_options', 'pkmt-create', [self::class, 'createPage']);
-        add_submenu_page('pkmt', __('Tag Assignment', 'padangkita-microsite-tags'), __('Tag Assignment', 'padangkita-microsite-tags'),
-            'manage_options', 'pkmt-assign', [self::class, 'assignPage']);
-        add_submenu_page('pkmt', __('Settings', 'padangkita-microsite-tags'), __('Settings', 'padangkita-microsite-tags'),
-            'manage_options', 'pkmt-settings', [self::class, 'settingsPage']);
-        add_submenu_page(null, __('Microsite Builder', 'padangkita-microsite-tags'), __('Microsite Builder', 'padangkita-microsite-tags'),
-            'manage_options', 'pkmt-builder', [self::class, 'builderPage']);
+        add_submenu_page(
+            'pkmt',
+            __('Templates', 'padangkita-microsite-tags'),
+            __('Templates', 'padangkita-microsite-tags'),
+            'manage_options',
+            'pkmt',
+            [self::class, 'templatesPage']
+        );
+        add_submenu_page(
+            'pkmt',
+            __('Create from Tag', 'padangkita-microsite-tags'),
+            __('Create from Tag', 'padangkita-microsite-tags'),
+            'manage_options',
+            'pkmt-create',
+            [self::class, 'createPage']
+        );
+        add_submenu_page(
+            'pkmt',
+            __('Tag Assignment', 'padangkita-microsite-tags'),
+            __('Tag Assignment', 'padangkita-microsite-tags'),
+            'manage_options',
+            'pkmt-assign',
+            [self::class, 'assignPage']
+        );
+        add_submenu_page(
+            'pkmt',
+            __('Settings', 'padangkita-microsite-tags'),
+            __('Settings', 'padangkita-microsite-tags'),
+            'manage_options',
+            'pkmt-settings',
+            [self::class, 'settingsPage']
+        );
+        add_submenu_page(
+            null,
+            __('Microsite Builder', 'padangkita-microsite-tags'),
+            __('Microsite Builder', 'padangkita-microsite-tags'),
+            'manage_options',
+            'pkmt-builder',
+            [self::class, 'builderPage']
+        );
     }
 
     public static function themeNotice(): void
@@ -100,8 +131,10 @@ final class Admin
     {
         try {
             $page = sanitize_key((string)($_GET['page'] ?? ''));
-            if (!in_array($page, ['pkmt-create', 'pkmt-assign'], true)
-                || !current_user_can('manage_options')) {
+            if (
+                !in_array($page, ['pkmt-create', 'pkmt-assign'], true)
+                || !current_user_can('manage_options')
+            ) {
                 return;
             }
             self::enqueueSelect2();
@@ -256,13 +289,8 @@ final class Admin
 
     private static function saveSettings(): void
     {
-        $symbols = isset($_POST['ticker_symbols'])
-            ? implode(',', Blocks::sanitizeSymbols(sanitize_text_field(wp_unslash($_POST['ticker_symbols'])))) : '';
         update_option(Plugin::OPTION, [
             'auto_update' => isset($_POST['auto_update']) ? 1 : 0,
-            'ticker_symbols' => $symbols,
-            'disclaimer' => isset($_POST['disclaimer'])
-                ? sanitize_textarea_field(wp_unslash($_POST['disclaimer'])) : '',
         ]);
         update_option('pkmt_delete_data_on_uninstall', isset($_POST['delete_data']) ? 1 : 0);
         wp_safe_redirect(admin_url('admin.php?page=pkmt-settings&pkmt_saved=1'));
@@ -307,7 +335,9 @@ final class Admin
     {
         ?>
         <form method="post" style="display:inline"
-            <?php if ($confirm) : ?>onsubmit="return confirm('<?php echo esc_js(__('Delete this template and its revisions?', 'padangkita-microsite-tags')); ?>')"<?php endif; ?>>
+            <?php if ($confirm) :
+                ?>onsubmit="return confirm('<?php echo esc_js(__('Delete this template and its revisions?', 'padangkita-microsite-tags')); ?>')"<?php
+            endif; ?>>
             <?php wp_nonce_field('pkmt_' . $action); ?>
             <input type="hidden" name="pkmt_action" value="<?php echo esc_attr($action); ?>">
             <input type="hidden" name="template_id" value="<?php echo esc_attr((string)$templateId); ?>">
@@ -462,12 +492,6 @@ final class Admin
                 <?php wp_nonce_field('pkmt_settings'); ?>
                 <input type="hidden" name="pkmt_action" value="settings">
                 <table class="form-table">
-                    <tr><th><label for="pkmt-symbols"><?php esc_html_e('Default ticker symbols', 'padangkita-microsite-tags'); ?></label></th>
-                        <td><input id="pkmt-symbols" name="ticker_symbols" type="text" class="large-text"
-                                   value="<?php echo esc_attr($settings['ticker_symbols']); ?>">
-                        <p class="description"><?php esc_html_e('Comma separated TradingView symbols, for example NASDAQ:NDX, FTSE:UKX, TVC:GOLD.', 'padangkita-microsite-tags'); ?></p></td></tr>
-                    <tr><th><label for="pkmt-disclaimer"><?php esc_html_e('Default disclaimer', 'padangkita-microsite-tags'); ?></label></th>
-                        <td><textarea id="pkmt-disclaimer" name="disclaimer" rows="4" class="large-text"><?php echo esc_textarea($settings['disclaimer']); ?></textarea></td></tr>
                     <tr><th><?php esc_html_e('Automatic updates', 'padangkita-microsite-tags'); ?></th>
                         <td><label><input type="checkbox" name="auto_update" value="1" <?php checked(!empty($settings['auto_update'])); ?>>
                             <?php esc_html_e('Automatically update this plugin from GitHub releases', 'padangkita-microsite-tags'); ?></label></td></tr>

@@ -7,6 +7,7 @@
 - Tag, subtag and manual article pickers use bundled Select2 with AJAX search capped at 20 results.
 - Create, assignment and settings screens no longer load or render the full tag list.
 - GitHub auto-updates are enabled by default for this plugin, with a settings toggle.
+- Settings only contains updates and uninstall data; ticker symbols and disclaimer live in their blocks and presets.
 
 ## 0.1.0
 

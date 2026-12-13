@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Padangkita\MicrositeTags;
@@ -58,24 +59,16 @@ final class Plugin
 
     public static function settings(): array
     {
-        $defaults = [
-            'ticker_symbols' => 'SP:SPX,NASDAQ:NDX,DJ:DJI,FTSE:UKX,XETR:DAX,TVC:GOLD,TVC:USOIL,FX:EURUSD,BITSTAMP:BTCUSD',
-            'auto_update' => 1,
-            'disclaimer' => 'Market coverage is general information only and is not investment advice. Prices shown by third-party widgets may be delayed.',
-        ];
+        $defaults = ['auto_update' => 1];
         try {
             $saved = get_option(self::OPTION, []);
         } catch (Throwable $error) {
             Frontend::logError('settings read', $error);
             return $defaults;
         }
-        $merged = array_merge($defaults, is_array($saved) ? $saved : []);
-        foreach ($defaults as $key => $value) {
-            if (!is_scalar($merged[$key] ?? null)) {
-                $merged[$key] = $value;
-            }
-        }
-        return $merged;
+        $saved = is_array($saved) ? $saved : [];
+        return ['auto_update' => array_key_exists('auto_update', $saved)
+            ? (empty($saved['auto_update']) ? 0 : 1) : 1];
     }
 
     public static function sanitizeTemplateSettings(array $raw): array
@@ -121,5 +114,4 @@ final class Plugin
             'core/button',
         ];
     }
-
 }

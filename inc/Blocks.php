@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Padangkita\MicrositeTags;
@@ -16,6 +17,8 @@ final class Blocks
     public const SEARCH_LIMIT = 20;
     private const CACHE_TTL = 300;
     private const SEARCH_CACHE_TTL = 60;
+    public const DEFAULT_SYMBOLS = 'SP:SPX,NASDAQ:NDX,DJ:DJI,FTSE:UKX,XETR:DAX,TVC:GOLD,TVC:USOIL,FX:EURUSD,BITSTAMP:BTCUSD';
+    public const DEFAULT_DISCLAIMER = 'Market coverage is general information only and is not investment advice. Prices shown by third-party widgets may be delayed.';
 
     private static array $seen = [];
     private static array $primed = [];
@@ -151,7 +154,9 @@ final class Blocks
         ob_start();
         ?>
         <header class="pkmt-hero pkmt-hero--<?php echo esc_attr($accent); ?><?php echo $background ? ' pkmt-hero--media' : ''; ?>"
-            <?php if ($background) : ?>style="background-image:url('<?php echo esc_url($background); ?>')"<?php endif; ?>>
+            <?php if ($background) :
+                ?>style="background-image:url('<?php echo esc_url($background); ?>')"<?php
+            endif; ?>>
             <div class="pkmt-hero__inner">
                 <?php if ($logo) : ?>
                     <img class="pkmt-hero__logo" src="<?php echo esc_url($logo); ?>" alt="">
@@ -554,7 +559,7 @@ final class Blocks
     {
         $raw = trim(self::text($attrs['symbols'] ?? ''));
         if ($raw === '') {
-            $raw = self::text(Plugin::settings()['ticker_symbols'] ?? '');
+            $raw = self::DEFAULT_SYMBOLS;
         }
         $symbols = self::sanitizeSymbols($raw);
         if (!$symbols) {
@@ -591,7 +596,7 @@ final class Blocks
     {
         $text = trim(self::text($attrs['text'] ?? ''));
         if ($text === '') {
-            $text = self::text(Plugin::settings()['disclaimer'] ?? '');
+            $text = self::DEFAULT_DISCLAIMER;
         }
         if ($text === '') {
             return '';

@@ -791,7 +791,7 @@ check('template display modes sanitize', $settings['header_mode'] === 'custom'
 
 function PluginSettingsTicker(): string
 {
-    return (string)Padangkita\MicrositeTags\Plugin::settings()['ticker_symbols'];
+    return Blocks::DEFAULT_SYMBOLS;
 }
 
 $schema = implode("\n", Templates::schema());
@@ -1036,6 +1036,12 @@ $createHtml = (string)ob_get_clean();
 ob_start();
 Padangkita\MicrositeTags\Admin::assignPage();
 $assignHtml = (string)ob_get_clean();
+check('settings render has no ticker or disclaimer fields',
+    !str_contains($settingsHtml, 'ticker_symbols')
+    && !str_contains($settingsHtml, 'Default ticker symbols')
+    && !str_contains($settingsHtml, 'Default disclaimer')
+    && str_contains($settingsHtml, 'Automatic updates')
+    && str_contains($settingsHtml, 'Uninstall data'));
 check('settings create assign render no full tag list with 8000 tags',
     $GLOBALS['pkmt_get_terms_calls'] === 0
     && !str_contains($settingsHtml . $createHtml . $assignHtml, 'Tag 8000')

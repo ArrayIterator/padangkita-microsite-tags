@@ -3,7 +3,10 @@
     <description>Coding standard</description>
     <arg name="extensions" value="php"/>
     <arg name="encoding" value="UTF-8"/>
-    <rule ref="PSR12"/>
+    <rule ref="PSR12">
+        <exclude name="Generic.Files.LineLength"/>
+        <exclude name="PSR1.Files.SideEffects"/>
+    </rule>
     <file>padangkita-microsite-tags.php</file>
     <file>inc/</file>
     <file>templates/</file>

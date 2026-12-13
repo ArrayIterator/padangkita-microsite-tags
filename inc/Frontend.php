@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 namespace Padangkita\MicrositeTags;
@@ -48,8 +49,10 @@ final class Frontend
             if ($previewId <= 0 || $termId <= 0 || !current_user_can('manage_options')) {
                 return false;
             }
-            if (!isset($_GET['_wpnonce'])
-                || !wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'])), 'pkmt_preview_' . $previewId)) {
+            if (
+                !isset($_GET['_wpnonce'])
+                || !wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce'])), 'pkmt_preview_' . $previewId)
+            ) {
                 return false;
             }
             $template = Templates::get($previewId);
@@ -113,8 +116,10 @@ final class Frontend
             throw new \RuntimeException('Microsite template rendered no content.');
         }
         $header = '';
-        if ($settings['header_mode'] === 'default'
-            && class_exists('PadangKita\\Breadcrumb\\Breadcrumb')) {
+        if (
+            $settings['header_mode'] === 'default'
+            && class_exists('PadangKita\\Breadcrumb\\Breadcrumb')
+        ) {
             ob_start();
             try {
                 \PadangKita\Breadcrumb\Breadcrumb::render('breadcrumb');

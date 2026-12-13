@@ -1,4 +1,5 @@
 <?php
+
 declare(strict_types=1);
 
 use Padangkita\MicrositeTags\Frontend;
@@ -16,7 +17,9 @@ get_header();
 echo Frontend::renderedHeader();
 ?>
 <div class="pkmt-microsite pkmt-scheme-<?php echo esc_attr($pkmtSettings['color_scheme']); ?>"
-     <?php if ($pkmtStyle !== '') : ?>style="<?php echo esc_attr($pkmtStyle); ?>"<?php endif; ?>>
+     <?php if ($pkmtStyle !== '') :
+            ?>style="<?php echo esc_attr($pkmtStyle); ?>"<?php
+     endif; ?>>
     <?php echo Frontend::renderedContent(); ?>
 </div>
 <?php
