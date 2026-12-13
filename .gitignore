@@ -1,4 +1,4 @@
 releases/
 .tmp/
 node_modules/
-vendor/
+/vendor/

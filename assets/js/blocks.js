@@ -12,6 +12,65 @@
   var RangeControl = wp.components.RangeControl;
   var ServerSideRender = wp.serverSideRender;
   var __ = wp.i18n.__;
+  var useRef = wp.element.useRef;
+  var useEffect = wp.element.useEffect;
+
+  function AjaxSelect(props) {
+    var ref = useRef(null);
+    useEffect(function () {
+      var $ = window.jQuery;
+      if (!$ || !ref.current || !window.pkmtSearch) {
+        return undefined;
+      }
+      var select = $(ref.current);
+      select.select2({
+        width: '100%',
+        placeholder: props.placeholder,
+        allowClear: !!props.allowClear,
+        minimumInputLength: 2,
+        ajax: {
+          url: window.pkmtSearch.restUrl,
+          dataType: 'json',
+          delay: 250,
+          cache: true,
+          headers: { 'X-WP-Nonce': window.pkmtSearch.nonce },
+          data: function (params) {
+            return { type: props.type, value: props.valueType, q: params.term || '' };
+          },
+          processResults: function (data) {
+            return { results: (data.results || []).slice(0, 20) };
+          }
+        }
+      });
+      select.on('change.pkmt', function () {
+        var value = select.val();
+        props.onChange(Array.isArray(value) ? value.join(',') : (value || ''));
+      });
+      return function () {
+        select.off('change.pkmt');
+        if (select.data('select2')) {
+          select.select2('destroy');
+        }
+      };
+    }, []);
+    var values = props.multiple
+      ? String(props.value || '').split(',').filter(Boolean)
+      : (props.value ? [props.value] : []);
+    return el('div', { className: 'components-base-control pkmt-ajax-select' },
+      el('label', { className: 'components-base-control__label' }, props.label),
+      el('select', {
+        ref: ref,
+        multiple: !!props.multiple,
+        defaultValue: props.multiple ? values : (values[0] || '')
+      },
+        props.allowClear ? el('option', { value: '' }, '') : null,
+        values.map(function (value) {
+          return el('option', { key: value, value: value }, value);
+        })
+      ),
+      props.help ? el('p', { className: 'components-base-control__help' }, props.help) : null
+    );
+  }
 
   function preview(name, attributes) {
     return el(ServerSideRender, { block: name, attributes: attributes });
@@ -86,10 +145,20 @@
         el(InspectorControls, null,
           el(PanelBody, { title: __('Articles', 'padangkita-microsite-tags'), initialOpen: true },
             text(__('Heading', 'padangkita-microsite-tags'), a.heading, set('heading')),
-            text(__('Tag slug', 'padangkita-microsite-tags'), a.tagSlug, set('tagSlug'),
-              __('Source tag for this section.', 'padangkita-microsite-tags')),
-            text(__('Subtag slug', 'padangkita-microsite-tags'), a.subtagSlug, set('subtagSlug'),
-              __('Optional second tag both articles must carry.', 'padangkita-microsite-tags')),
+            el(AjaxSelect, {
+              label: __('Tag', 'padangkita-microsite-tags'),
+              placeholder: __('Search tags', 'padangkita-microsite-tags'),
+              type: 'tag', valueType: 'slug', value: a.tagSlug,
+              help: __('Source tag for this section.', 'padangkita-microsite-tags'),
+              onChange: set('tagSlug')
+            }),
+            el(AjaxSelect, {
+              label: __('Subtag', 'padangkita-microsite-tags'),
+              placeholder: __('Search subtags', 'padangkita-microsite-tags'),
+              type: 'tag', valueType: 'slug', value: a.subtagSlug, allowClear: true,
+              help: __('Optional second tag both articles must carry.', 'padangkita-microsite-tags'),
+              onChange: set('subtagSlug')
+            }),
             el(SelectControl, {
               label: __('Layout', 'padangkita-microsite-tags'),
               value: a.layout,
@@ -120,8 +189,13 @@
               onChange: set('order')
             }),
             a.order === 'manual'
-              ? text(__('Post IDs', 'padangkita-microsite-tags'), a.manualIds, set('manualIds'),
-                  __('Comma separated post IDs in display order.', 'padangkita-microsite-tags'))
+              ? el(AjaxSelect, {
+                  label: __('Manual articles', 'padangkita-microsite-tags'),
+                  placeholder: __('Search articles', 'padangkita-microsite-tags'),
+                  type: 'post', valueType: 'id', value: a.manualIds, multiple: true,
+                  help: __('Search and pick up to 24 articles.', 'padangkita-microsite-tags'),
+                  onChange: set('manualIds')
+                })
               : null,
             el(SelectControl, {
               label: __('Pagination', 'padangkita-microsite-tags'),

@@ -24,9 +24,16 @@ final class Plugin
         add_action('admin_notices', [Admin::class, 'themeNotice']);
         add_action('admin_notices', [Admin::class, 'errorNotice']);
         add_action('admin_enqueue_scripts', [Admin::class, 'enqueueBuilder']);
+        add_action('admin_enqueue_scripts', [Admin::class, 'enqueueAdmin']);
+        add_action('save_post_post', [Blocks::class, 'invalidateCache']);
+        add_action('deleted_post', [Blocks::class, 'invalidateCache']);
+        add_action('set_object_terms', [Blocks::class, 'invalidateCache']);
+        add_action('edited_post_tag', [Blocks::class, 'invalidateCache']);
+        add_action('delete_post_tag', [Blocks::class, 'invalidateCache']);
         add_filter('body_class', [Frontend::class, 'bodyClass']);
         add_filter('pre_set_site_transient_update_plugins', [Updater::class, 'checkForUpdates']);
         add_filter('plugins_api', [Updater::class, 'pluginApi'], 10, 3);
+        add_filter('auto_update_plugin', [Updater::class, 'autoUpdate'], 10, 2);
         add_filter('plugin_action_links_' . plugin_basename(PKMT_FILE), [Admin::class, 'actionLinks']);
     }
 
@@ -53,6 +60,7 @@ final class Plugin
     {
         $defaults = [
             'ticker_symbols' => 'SP:SPX,NASDAQ:NDX,DJ:DJI,FTSE:UKX,XETR:DAX,TVC:GOLD,TVC:USOIL,FX:EURUSD,BITSTAMP:BTCUSD',
+            'auto_update' => 1,
             'disclaimer' => 'Market coverage is general information only and is not investment advice. Prices shown by third-party widgets may be delayed.',
         ];
         try {

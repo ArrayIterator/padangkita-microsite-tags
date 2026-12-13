@@ -66,7 +66,7 @@
         var url = new URL(window.pkmtData.restUrl, window.location.origin);
         url.searchParams.set('attrs', button.dataset.attrs || '{}');
         url.searchParams.set('offset', '0');
-        url.searchParams.set('exclude', ids.join(','));
+        url.searchParams.set('exclude', ids.slice(0, 200).join(','));
         button.disabled = true;
         fetch(url.toString(), { credentials: 'same-origin' })
           .then(function (response) { return response.json(); })

@@ -1,8 +1,8 @@
 {
   "name": "padangkita-microsite-tags",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "scripts": {
-    "check": "node --check assets/js/blocks.js && node --check assets/js/frontend.js"
+    "check": "node --check assets/js/blocks.js && node --check assets/js/frontend.js && node --check assets/js/builder.js && node --check assets/js/admin.js"
   }
 }

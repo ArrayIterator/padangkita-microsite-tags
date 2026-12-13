@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Article queries are capped, ID-only and cached; cache invalidates when posts or tags change.
+- Load more is capped per request and pagination links are windowed.
+- Tag, subtag and manual article pickers use bundled Select2 with AJAX search capped at 20 results.
+- Create, assignment and settings screens no longer load or render the full tag list.
+- GitHub auto-updates are enabled by default for this plugin, with a settings toggle.
+
 ## 0.1.0
 
 - Microsite tag template override on the real tag archive URL.

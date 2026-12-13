@@ -290,7 +290,8 @@ final class Templates
         global $wpdb;
         try {
             $rows = self::db(static fn (): mixed => $wpdb->get_results(
-                'SELECT * FROM ' . self::table() . ' ORDER BY updated_at DESC, id DESC LIMIT 100'
+                'SELECT id, name, tag_id, status, author_id, created_at, updated_at, published_at FROM ' . self::table()
+                . ' ORDER BY updated_at DESC, id DESC LIMIT 50'
             ));
             if (!is_array($rows)) {
                 return [];

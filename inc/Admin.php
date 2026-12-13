@@ -79,12 +79,56 @@ final class Admin
         return $links;
     }
 
+    private static function enqueueSelect2(): void
+    {
+        wp_enqueue_style(
+            'pkmt-select2',
+            PKMT_URL . 'assets/vendor/select2/select2.min.css',
+            [],
+            '4.1.0-rc.0'
+        );
+        wp_enqueue_script(
+            'pkmt-select2',
+            PKMT_URL . 'assets/vendor/select2/select2.min.js',
+            ['jquery'],
+            '4.1.0-rc.0',
+            true
+        );
+    }
+
+    public static function enqueueAdmin(): void
+    {
+        try {
+            $page = sanitize_key((string)($_GET['page'] ?? ''));
+            if (!in_array($page, ['pkmt-create', 'pkmt-assign'], true)
+                || !current_user_can('manage_options')) {
+                return;
+            }
+            self::enqueueSelect2();
+            wp_enqueue_script(
+                'pkmt-admin',
+                PKMT_URL . 'assets/js/admin.js',
+                ['jquery', 'pkmt-select2'],
+                PKMT_VERSION,
+                true
+            );
+            wp_localize_script('pkmt-admin', 'pkmtAdminSearch', [
+                'restUrl' => esc_url_raw(rest_url('pkmt/v1/search')),
+                'nonce' => wp_create_nonce('wp_rest'),
+                'placeholder' => __('Search tags', 'padangkita-microsite-tags'),
+            ]);
+        } catch (Throwable $error) {
+            Frontend::logError('admin assets', $error);
+        }
+    }
+
     public static function enqueueBuilder(): void
     {
         try {
             if (($_GET['page'] ?? '') !== 'pkmt-builder' || !current_user_can('manage_options')) {
                 return;
             }
+            self::enqueueSelect2();
             $templateId = isset($_GET['template_id']) ? absint($_GET['template_id']) : 0;
             $template = Templates::get($templateId);
             if ($template === null) {
@@ -106,7 +150,7 @@ final class Admin
                 PKMT_URL . 'assets/js/builder.js',
                 [
                     'pkmt-blocks', 'wp-element', 'wp-blocks', 'wp-block-editor', 'wp-block-library',
-                    'wp-components', 'wp-data', 'wp-api-fetch', 'wp-i18n',
+                    'wp-components', 'wp-data', 'wp-api-fetch', 'wp-i18n', 'jquery', 'pkmt-select2',
                 ],
                 PKMT_VERSION,
                 true
@@ -215,6 +259,7 @@ final class Admin
         $symbols = isset($_POST['ticker_symbols'])
             ? implode(',', Blocks::sanitizeSymbols(sanitize_text_field(wp_unslash($_POST['ticker_symbols'])))) : '';
         update_option(Plugin::OPTION, [
+            'auto_update' => isset($_POST['auto_update']) ? 1 : 0,
             'ticker_symbols' => $symbols,
             'disclaimer' => isset($_POST['disclaimer'])
                 ? sanitize_textarea_field(wp_unslash($_POST['disclaimer'])) : '',
@@ -244,19 +289,6 @@ final class Admin
         }
     }
 
-    private static function tags(): array
-    {
-        try {
-            $tags = get_terms([
-                'taxonomy' => 'post_tag', 'hide_empty' => false, 'number' => 500,
-                'orderby' => 'count', 'order' => 'DESC',
-            ]);
-            return is_array($tags) ? $tags : [];
-        } catch (Throwable $error) {
-            Frontend::logError('admin tag list', $error);
-            return [];
-        }
-    }
 
     public static function builderPage(): void
     {
@@ -348,7 +380,6 @@ final class Admin
 
     public static function createPage(): void
     {
-        $tags = self::tags();
         ?>
         <div class="wrap">
             <h1><?php esc_html_e('Create Microsite Template from Tag', 'padangkita-microsite-tags'); ?></h1>
@@ -361,13 +392,7 @@ final class Admin
                 <input type="hidden" name="pkmt_action" value="create">
                 <table class="form-table">
                     <tr><th><label for="pkmt-tag"><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></label></th>
-                        <td><select id="pkmt-tag" name="tag_id" required>
-                            <?php foreach ($tags as $tag) : ?>
-                                <option value="<?php echo esc_attr((string)$tag->term_id); ?>">
-                                    <?php echo esc_html($tag->name . ' (' . $tag->slug . ', ' . $tag->count . ')'); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select></td></tr>
+                        <td><select id="pkmt-tag" class="pkmt-tag-select" name="tag_id" required></select></td></tr>
                     <tr><th><label for="pkmt-preset"><?php esc_html_e('Preset', 'padangkita-microsite-tags'); ?></label></th>
                         <td><select id="pkmt-preset" name="preset">
                             <?php foreach (Presets::all() as $key => $preset) : ?>
@@ -389,7 +414,6 @@ final class Admin
 
     public static function assignPage(): void
     {
-        $tags = self::tags();
         $templates = Templates::all();
         ?>
         <div class="wrap">
@@ -402,13 +426,7 @@ final class Admin
                 <input type="hidden" name="pkmt_action" value="assign">
                 <table class="form-table">
                     <tr><th><label for="pkmt-assign-tag"><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></label></th>
-                        <td><select id="pkmt-assign-tag" name="tag_id" required>
-                            <?php foreach ($tags as $tag) : ?>
-                                <option value="<?php echo esc_attr((string)$tag->term_id); ?>">
-                                    <?php echo esc_html($tag->name . ' (' . $tag->slug . ')'); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select></td></tr>
+                        <td><select id="pkmt-assign-tag" class="pkmt-tag-select" name="tag_id" required></select></td></tr>
                     <tr><th><label for="pkmt-assign-template"><?php esc_html_e('Template', 'padangkita-microsite-tags'); ?></label></th>
                         <td><select id="pkmt-assign-template" name="template_id" required>
                             <?php foreach ($templates as $template) : ?>
@@ -450,6 +468,9 @@ final class Admin
                         <p class="description"><?php esc_html_e('Comma separated TradingView symbols, for example NASDAQ:NDX, FTSE:UKX, TVC:GOLD.', 'padangkita-microsite-tags'); ?></p></td></tr>
                     <tr><th><label for="pkmt-disclaimer"><?php esc_html_e('Default disclaimer', 'padangkita-microsite-tags'); ?></label></th>
                         <td><textarea id="pkmt-disclaimer" name="disclaimer" rows="4" class="large-text"><?php echo esc_textarea($settings['disclaimer']); ?></textarea></td></tr>
+                    <tr><th><?php esc_html_e('Automatic updates', 'padangkita-microsite-tags'); ?></th>
+                        <td><label><input type="checkbox" name="auto_update" value="1" <?php checked(!empty($settings['auto_update'])); ?>>
+                            <?php esc_html_e('Automatically update this plugin from GitHub releases', 'padangkita-microsite-tags'); ?></label></td></tr>
                     <tr><th><?php esc_html_e('Uninstall data', 'padangkita-microsite-tags'); ?></th>
                         <td><label><input type="checkbox" name="delete_data" value="1" <?php checked($deleteData); ?>>
                             <?php esc_html_e('Delete template tables and settings when the plugin is uninstalled', 'padangkita-microsite-tags'); ?></label>

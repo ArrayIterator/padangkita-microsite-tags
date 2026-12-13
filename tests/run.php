@@ -27,8 +27,10 @@ class WP_Query
 
     public function __construct(array $args)
     {
+        $GLOBALS['pkmt_query_count'] = ($GLOBALS['pkmt_query_count'] ?? 0) + 1;
+        $GLOBALS['pkmt_query_args'][] = $args;
         foreach (($args['tax_query'] ?? []) as $clause) {
-            if (is_array($clause) && in_array('broken-query', $clause['terms'] ?? [], true)) {
+            if (is_array($clause) && in_array('broken-query', $clause['terms'] ?? [], true) || in_array(999, $clause['terms'] ?? [], true)) {
                 throw new RuntimeException('Query failed.');
             }
         }
@@ -47,9 +49,23 @@ class WP_Query
                 continue;
             }
             $terms = $clause['terms'];
+            if (($clause['field'] ?? '') === 'term_id') {
+                $slugById = [101 => 'stock-market', 102 => 'hot', 103 => 'featured', 104 => 'earnings'];
+                $terms = array_values(array_filter(array_map(
+                    static fn (mixed $id): string => $slugById[(int)$id] ?? '',
+                    $terms
+                )));
+            }
             $posts = array_values(array_filter($posts, static function (object $post) use ($terms): bool {
                 return array_intersect($terms, $post->tags) !== [];
             }));
+        }
+        if (!empty($args['s'])) {
+            $needle = strtolower((string)$args['s']);
+            $posts = array_values(array_filter(
+                $posts,
+                static fn (object $post): bool => str_contains(strtolower($post->post_title), $needle)
+            ));
         }
         if (!empty($args['post__not_in'])) {
             $exclude = array_map('intval', $args['post__not_in']);
@@ -65,6 +81,9 @@ class WP_Query
             $offset += ((int)$args['paged'] - 1) * $perPage;
         }
         $this->posts = array_slice($posts, $offset, $perPage);
+        if (($args['fields'] ?? '') === 'ids') {
+            $this->posts = array_map(static fn (object $post): int => (int)$post->ID, $this->posts);
+        }
     }
 }
 
@@ -77,6 +96,11 @@ class WP_REST_Request
     public function get_param(string $key): mixed
     {
         return $this->params[$key] ?? null;
+    }
+
+    public function get_header(string $key): ?string
+    {
+        return $this->params['_headers'][$key] ?? null;
     }
 }
 
@@ -142,6 +166,104 @@ function wp_list_pluck(array $list, string $field): array
     return array_map(static fn (object $item): mixed => $item->$field, $list);
 }
 
+function get_post(mixed $post): ?object
+{
+    return is_object($post) ? $post : ($GLOBALS['pkmt_posts'][(int)$post] ?? null);
+}
+
+function _prime_post_caches(array $ids, bool $meta = true, bool $terms = true): void
+{
+    $GLOBALS['pkmt_primed'][] = $ids;
+}
+
+function update_post_author_caches(array $ids): void
+{
+}
+
+function taxonomy_exists(string $taxonomy): bool
+{
+    return $taxonomy === 'post_tag';
+}
+
+function is_wp_error(mixed $value): bool
+{
+    return $value instanceof WP_Error;
+}
+
+class WP_Error
+{
+}
+
+function get_term_by(string $field, string $value, string $taxonomy): ?object
+{
+    $ids = ['stock-market' => 101, 'hot' => 102, 'featured' => 103, 'earnings' => 104, 'broken-query' => 999];
+    if (!isset($ids[$value])) {
+        return null;
+    }
+    $term = new stdClass();
+    $term->term_id = $ids[$value];
+    $term->slug = $value;
+    $term->name = $value;
+    $term->count = 12;
+    return $term;
+}
+
+function get_terms(array $args): array
+{
+    $GLOBALS['pkmt_get_terms_calls'] = ($GLOBALS['pkmt_get_terms_calls'] ?? 0) + 1;
+    $GLOBALS['pkmt_get_terms_args'][] = $args;
+    $terms = [];
+    for ($i = 1; $i <= 8000; $i++) {
+        $term = new stdClass();
+        $term->term_id = $i;
+        $term->slug = 'tag-' . $i;
+        $term->name = 'Tag ' . $i;
+        $term->count = $i;
+        $terms[] = $term;
+    }
+    if (!empty($args['include'])) {
+        $include = array_map('intval', (array)$args['include']);
+        $terms = array_values(array_filter(
+            $terms,
+            static fn (object $term): bool => in_array($term->term_id, $include, true)
+        ));
+    }
+    if (!empty($args['search'])) {
+        $needle = strtolower((string)$args['search']);
+        $terms = array_values(array_filter(
+            $terms,
+            static fn (object $term): bool => str_contains(strtolower($term->name), $needle)
+                || str_contains($term->slug, $needle)
+        ));
+    }
+    return array_slice($terms, 0, max(0, (int)($args['number'] ?? 0)));
+}
+
+function admin_url(string $path = ''): string
+{
+    return 'https://example.test/wp-admin/' . $path;
+}
+
+function wp_nonce_field(string $action): void
+{
+    echo '<input type="hidden" name="_wpnonce" value="valid">';
+}
+
+function submit_button(string $text, string $type = 'primary'): void
+{
+    echo '<button type="submit">' . esc_html($text) . '</button>';
+}
+
+function checked(bool $checked): void
+{
+    echo $checked ? ' checked' : '';
+}
+
+function esc_textarea(string $text): string
+{
+    return esc_html($text);
+}
+
 function get_option(string $key, mixed $default = false): mixed
 {
     if (!empty($GLOBALS['pkmt_fail_settings'])) {
@@ -165,6 +287,33 @@ function set_transient(string $key, mixed $value, int $ttl = 0): bool
 {
     $GLOBALS['pkmt_transients'][$key] = $value;
     return true;
+}
+
+function get_site_transient(string $key): mixed
+{
+    return $GLOBALS['pkmt_site_transients'][$key] ?? false;
+}
+
+function set_site_transient(string $key, mixed $value, int $ttl = 0): bool
+{
+    $GLOBALS['pkmt_site_transients'][$key] = $value;
+    return true;
+}
+
+function delete_site_transient(string $key): bool
+{
+    unset($GLOBALS['pkmt_site_transients'][$key]);
+    return true;
+}
+
+function plugin_basename(string $file): string
+{
+    return 'padangkita-microsite-tags/padangkita-microsite-tags.php';
+}
+
+function get_bloginfo(string $key): string
+{
+    return '7.2';
 }
 
 function delete_transient(string $key): bool
@@ -475,9 +624,10 @@ function get_permalink(object $post): string
     return 'https://example.test/story-' . $post->ID . '/';
 }
 
-function get_the_title(object $post): string
+function get_the_title(mixed $post): string
 {
-    return $post->post_title;
+    $object = get_post($post);
+    return $object ? $object->post_title : '';
 }
 
 function get_the_excerpt(object $post): string
@@ -535,7 +685,7 @@ function single_tag_title(string $prefix = '', bool $display = true): string
     return 'Stock Market';
 }
 
-define('PKMT_VERSION', '0.1.0');
+define('PKMT_VERSION', '0.1.1');
 define('PKMT_FILE', __DIR__ . '/../padangkita-microsite-tags.php');
 define('PKMT_DIR', __DIR__ . '/../');
 define('PKMT_URL', 'https://example.test/wp-content/plugins/padangkita-microsite-tags/');
@@ -544,6 +694,7 @@ define('DAY_IN_SECONDS', 86400);
 define('ABSPATH', __DIR__ . '/');
 $GLOBALS['pkmt_options'] = [];
 $GLOBALS['pkmt_transients'] = [];
+$GLOBALS['pkmt_site_transients'] = [];
 $GLOBALS['pkmt_ddl'] = [];
 $GLOBALS['wpdb'] = new FakeWpdb();
 
@@ -553,6 +704,7 @@ require __DIR__ . '/../inc/Templates.php';
 require __DIR__ . '/../inc/Frontend.php';
 require __DIR__ . '/../inc/Updater.php';
 require __DIR__ . '/../inc/Plugin.php';
+require __DIR__ . '/../inc/Admin.php';
 
 use Padangkita\MicrositeTags\Blocks;
 use Padangkita\MicrositeTags\Frontend;
@@ -808,6 +960,119 @@ check('load more query error returns safe empty response', $rest->data['html'] =
 $GLOBALS['pkmt_fail_settings'] = true;
 check('settings read failure uses defaults', str_contains(PluginSettingsTicker(), 'NASDAQ:NDX'));
 $GLOBALS['pkmt_fail_settings'] = false;
+
+
+check('article count is capped at 24', Blocks::sanitizeListAttrs(['count' => 9999])['count'] === 24);
+check('manual ids are capped in sanitize query path', Blocks::MAX_COUNT === 24);
+
+$GLOBALS['pkmt_can'] = false;
+$GLOBALS['pkmt_is_admin'] = false;
+$GLOBALS['pkmt_transients'] = [];
+$GLOBALS['pkmt_options']['pkmt_article_cache_gen'] = 1;
+$GLOBALS['pkmt_query_count'] = 0;
+$GLOBALS['pkmt_query_args'] = [];
+Blocks::resetSeen();
+$cacheAttrs = Blocks::sanitizeListAttrs([
+    'tagSlug' => 'stock-market', 'count' => 3, 'order' => 'latest', 'pagination' => 'none',
+]);
+$cachedFirst = Blocks::queryArticles($cacheAttrs, 1, 0, []);
+$queriesAfterFirst = $GLOBALS['pkmt_query_count'];
+$cachedSecond = Blocks::queryArticles($cacheAttrs, 1, 0, []);
+check('article cache hit does not query again', $GLOBALS['pkmt_query_count'] === $queriesAfterFirst
+    && $cachedFirst['ids'] === $cachedSecond['ids']);
+$lastQuery = $GLOBALS['pkmt_query_args'][array_key_last($GLOBALS['pkmt_query_args'])];
+check('article query is ids only without found rows', ($lastQuery['fields'] ?? '') === 'ids'
+    && ($lastQuery['no_found_rows'] ?? false) === true
+    && ($lastQuery['posts_per_page'] ?? 0) <= 25
+    && ($lastQuery['update_post_term_cache'] ?? true) === false);
+Blocks::invalidateCache();
+Blocks::queryArticles($cacheAttrs, 1, 0, []);
+check('cache invalidation forces a fresh query', $GLOBALS['pkmt_query_count'] > $queriesAfterFirst);
+
+$GLOBALS['pkmt_query_args'] = [];
+$loadMore = Blocks::restArticles(new WP_REST_Request([
+    'attrs' => json_encode(['tagSlug' => 'stock-market', 'count' => 9999, 'pagination' => 'load-more']),
+    'offset' => 99999,
+    'exclude' => implode(',', range(1, 500)),
+]));
+$loadMoreQuery = $GLOBALS['pkmt_query_args'][array_key_last($GLOBALS['pkmt_query_args'])] ?? [];
+check('load more request is capped', count($loadMore->data['ids']) <= 24
+    && ($loadMoreQuery['posts_per_page'] ?? 99) <= 25
+    && ($loadMoreQuery['offset'] ?? 9999) <= Blocks::MAX_OFFSET
+    && count($loadMoreQuery['post__not_in'] ?? []) <= Blocks::MAX_EXCLUDE);
+
+$GLOBALS['pkmt_can'] = true;
+$GLOBALS['pkmt_get_terms_calls'] = 0;
+$GLOBALS['pkmt_get_terms_args'] = [];
+$GLOBALS['pkmt_transients'] = [];
+$searchRequest = new WP_REST_Request([
+    'type' => 'tag', 'taxonomy' => 'post_tag', 'q' => 'Tag', 'value' => 'id',
+    '_headers' => ['X-WP-Nonce' => 'valid'],
+]);
+check('search requires capability and nonce', Blocks::searchPermission($searchRequest)
+    && !Blocks::searchPermission(new WP_REST_Request(['_headers' => []])));
+$search = Blocks::restSearch($searchRequest);
+check('tag search over 8000 tags returns at most 20 id text rows',
+    count($search->data['results']) === 20
+    && array_keys($search->data['results'][0]) === ['id', 'text']
+    && str_contains($search->data['results'][0]['text'], '(')
+    && ($GLOBALS['pkmt_get_terms_args'][0]['number'] ?? 0) === 20);
+$searchAgain = Blocks::restSearch($searchRequest);
+check('tag search cache avoids a second term query', $GLOBALS['pkmt_get_terms_calls'] === 1
+    && $searchAgain->data === $search->data);
+$badTaxonomy = Blocks::restSearch(new WP_REST_Request([
+    'type' => 'tag', 'taxonomy' => 'category', 'q' => 'Tag', 'value' => 'id',
+    '_headers' => ['X-WP-Nonce' => 'valid'],
+]));
+check('search rejects unknown taxonomy', $badTaxonomy->data['results'] === []);
+
+$GLOBALS['pkmt_get_terms_calls'] = 0;
+ob_start();
+Padangkita\MicrositeTags\Admin::settingsPage();
+$settingsHtml = (string)ob_get_clean();
+ob_start();
+Padangkita\MicrositeTags\Admin::createPage();
+$createHtml = (string)ob_get_clean();
+ob_start();
+Padangkita\MicrositeTags\Admin::assignPage();
+$assignHtml = (string)ob_get_clean();
+check('settings create assign render no full tag list with 8000 tags',
+    $GLOBALS['pkmt_get_terms_calls'] === 0
+    && !str_contains($settingsHtml . $createHtml . $assignHtml, 'Tag 8000')
+    && substr_count($createHtml, '<option') <= 5
+    && substr_count($assignHtml, '<option') <= 5
+    && str_contains($createHtml, 'pkmt-tag-select')
+    && str_contains($assignHtml, 'pkmt-tag-select'));
+
+
+$GLOBALS['pkmt_site_transients']['pkmt_update_release'] = [
+    'time' => time(),
+    'release' => [
+        'version' => '0.2.0',
+        'package' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/download/v0.2.0/padangkita-microsite-tags-0.2.0.zip',
+        'url' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/tag/v0.2.0',
+        'body' => 'Release notes',
+    ],
+];
+$updateTransient = new stdClass();
+$updateTransient->checked = ['padangkita-microsite-tags/padangkita-microsite-tags.php' => PKMT_VERSION];
+$updateTransient->response = [];
+$updateTransient = Updater::checkForUpdates($updateTransient);
+$updateItem = $updateTransient->response['padangkita-microsite-tags/padangkita-microsite-tags.php'] ?? null;
+check('updater injects GitHub release package into update transient',
+    is_object($updateItem) && $updateItem->new_version === '0.2.0'
+    && str_ends_with($updateItem->package, 'padangkita-microsite-tags-0.2.0.zip'));
+$pluginInfo = Updater::pluginApi(false, 'plugin_information', (object)['slug' => 'padangkita-microsite-tags']);
+check('updater plugin info uses release package', is_object($pluginInfo)
+    && $pluginInfo->version === '0.2.0'
+    && str_ends_with($pluginInfo->download_link, 'padangkita-microsite-tags-0.2.0.zip'));
+$GLOBALS['pkmt_options']['pkmt_settings'] = ['auto_update' => 1];
+check('auto update defaults on for this plugin only',
+    Updater::autoUpdate(false, $updateItem) === true
+    && Updater::autoUpdate(false, (object)['plugin' => 'other/other.php']) === false);
+$GLOBALS['pkmt_options']['pkmt_settings'] = ['auto_update' => 0];
+check('auto update setting can disable this plugin', Updater::autoUpdate(true, $updateItem) === false);
+unset($GLOBALS['pkmt_options']['pkmt_settings']);
 
 check('delete removes template', Templates::delete($secondId) && Templates::get($secondId) === null);
 

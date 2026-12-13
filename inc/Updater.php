@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Padangkita\MicrositeTags;
 
 use stdClass;
+use Throwable;
 
 final class Updater
 {
@@ -59,13 +60,26 @@ final class Updater
 
     private static function latestRelease(): ?array
     {
+        try {
+            return self::latestReleaseInner();
+        } catch (Throwable $error) {
+            Frontend::logError('update check', $error);
+            return null;
+        }
+    }
+
+    private static function latestReleaseInner(): ?array
+    {
         $cached = get_site_transient(self::TRANSIENT);
         if (is_array($cached) && isset($cached['time']) && time() - (int)$cached['time'] < 15 * MINUTE_IN_SECONDS) {
             return is_array($cached['release'] ?? null) ? $cached['release'] : null;
         }
         $response = wp_remote_get(self::RELEASE_URL, [
             'timeout' => 5,
-            'headers' => ['Accept' => 'application/vnd.github+json'],
+            'headers' => [
+                'Accept' => 'application/vnd.github+json',
+                'User-Agent' => 'padangkita-microsite-tags/' . PKMT_VERSION,
+            ],
         ]);
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
             set_site_transient(self::TRANSIENT, ['time' => time(), 'release' => null], 15 * MINUTE_IN_SECONDS);
@@ -100,12 +114,27 @@ final class Updater
         $update->package = $release['package'];
         $update->requires = '6.5';
         $update->requires_php = '8.3';
-        $update->tested = '6.8';
+        $update->tested = function_exists('get_bloginfo') ? (string)get_bloginfo('version') : '6.8';
         if (!is_array($transient->response ?? null)) {
             $transient->response = [];
         }
         $transient->response[$basename] = $update;
         return $transient;
+    }
+
+    public static function autoUpdate(mixed $update, mixed $item): mixed
+    {
+        try {
+            $basename = plugin_basename(PKMT_FILE);
+            $plugin = is_object($item) ? (string)($item->plugin ?? '') : '';
+            if ($plugin !== $basename) {
+                return $update;
+            }
+            return !empty(Plugin::settings()['auto_update']);
+        } catch (Throwable $error) {
+            Frontend::logError('auto update decision', $error);
+            return $update;
+        }
     }
 
     public static function pluginApi(mixed $result, mixed $action = null, mixed $args = null): mixed
@@ -122,7 +151,7 @@ final class Updater
         $info->homepage = self::REPO_URL;
         $info->requires = '6.5';
         $info->requires_php = '8.3';
-        $info->tested = '6.8';
+        $info->tested = function_exists('get_bloginfo') ? (string)get_bloginfo('version') : '6.8';
         $info->download_link = $release['package'] ?? '';
         $info->sections = [
             'description' => '<p>Turns a tag archive into a microsite with a block template builder, without changing the tag URL.</p>',
