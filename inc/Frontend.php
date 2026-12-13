@@ -43,8 +43,11 @@ final class Frontend
         }
     }
 
-    public static function isPreviewRequest(int $previewId, int $termId): bool
-    {
+    public static function isPreviewRequest(
+        int $previewId,
+        int $termId,
+        string $targetType = 'tag'
+    ): bool {
         try {
             if ($previewId <= 0 || $termId <= 0 || !current_user_can('manage_options')) {
                 return false;
@@ -56,37 +59,96 @@ final class Frontend
                 return false;
             }
             $template = Templates::get($previewId);
-            return $template !== null && $template['tag_id'] === $termId;
+            return $template !== null && $template['target_type'] === $targetType
+                && $template['target_id'] === $termId;
         } catch (Throwable $error) {
             self::logError('preview check', $error);
             return false;
         }
     }
 
+    public static function virtualTemplateFile(int $templateId): string
+    {
+        return 'pkmt-microsite-' . $templateId . '.php';
+    }
+
+    public static function pageTemplates(array $templates): array
+    {
+        try {
+            foreach (Templates::publishedPageTemplates() as $template) {
+                $name = trim((string)$template['name']);
+                $templates[self::virtualTemplateFile((int)$template['id'])] =
+                    $name !== '' ? $name : __('Microsite template', 'padangkita-microsite-tags');
+            }
+        } catch (Throwable $error) {
+            self::logError('page template list', $error);
+        }
+        return $templates;
+    }
+
+    private static function selectedPageTemplateId(int $pageId): int
+    {
+        try {
+            $file = (string)get_post_meta($pageId, '_wp_page_template', true);
+            if (preg_match('/^pkmt-microsite-(\d+)\.php$/', $file, $match) === 1) {
+                return (int)$match[1];
+            }
+        } catch (Throwable $error) {
+            self::logError('selected page template', $error);
+        }
+        return 0;
+    }
+
     public static function templateInclude(string $template): string
     {
         $isPreview = false;
         try {
-            if (!is_tag() || !Plugin::isPadangkitaTheme()) {
+            $isTag = is_tag();
+            $isPage = function_exists('is_page') && is_page();
+            if ((!$isTag && !$isPage) || !Plugin::isPadangkitaTheme()) {
                 return $template;
             }
-            $term = get_queried_object();
-            if (!is_object($term) || empty($term->term_id)) {
+            $targetType = $isPage ? 'page' : 'tag';
+            $object = get_queried_object();
+            $targetId = 0;
+            if (is_object($object)) {
+                $targetId = $isPage ? (int)($object->ID ?? 0) : (int)($object->term_id ?? 0);
+            }
+            if ($targetId <= 0 && $isPage && function_exists('get_the_ID')) {
+                $targetId = (int)get_the_ID();
+            }
+            if ($targetId <= 0) {
                 return $template;
             }
-            $termId = (int)$term->term_id;
             $previewId = isset($_GET['pkmt_preview']) ? absint($_GET['pkmt_preview']) : 0;
-            $isPreview = self::isPreviewRequest($previewId, $termId);
-            $row = $isPreview
-                ? Templates::get($previewId)
-                : Templates::publishedForTerm($termId);
+            $isPreview = self::isPreviewRequest($previewId, $targetId, $targetType);
+            if ($isPreview) {
+                $row = Templates::get($previewId);
+            } elseif ($isPage) {
+                $selectedId = self::selectedPageTemplateId($targetId);
+                if ($selectedId > 0) {
+                    $selected = Templates::get($selectedId);
+                    if (
+                        $selected === null
+                        || $selected['target_type'] !== 'page'
+                        || $selected['status'] !== 'published'
+                    ) {
+                        return $template;
+                    }
+                    $row = $selected;
+                } else {
+                    $row = Templates::publishedForTarget($targetType, $targetId);
+                }
+            } else {
+                $row = Templates::publishedForTarget($targetType, $targetId);
+            }
             if ($row === null) {
                 return $template;
             }
             if (!self::shouldOverride(true, true, $row['status'], $isPreview)) {
                 return $template;
             }
-            self::prepare($row, $term, $isPreview);
+            self::prepare($row, is_object($object) ? $object : new \stdClass(), $isPreview);
             return PKMT_DIR . 'templates/tag-microsite.php';
         } catch (Throwable $error) {
             self::logError('template loader', $error);
@@ -104,7 +166,9 @@ final class Frontend
         $settings = $row['settings'];
         $title = trim((string)$row['name']);
         if ($title === '') {
-            $title = (string)single_tag_title('', false);
+            $title = ($row['target_type'] ?? 'tag') === 'page'
+                ? (string)get_the_title((int)$row['target_id'])
+                : (string)single_tag_title('', false);
         }
         $content = (string)$row['blocks'];
         if (trim($content) === '') {
@@ -171,6 +235,10 @@ final class Frontend
 
     private static function termUrl(object $term): string
     {
+        if (!empty($term->ID) && empty($term->term_id)) {
+            $url = get_permalink((int)$term->ID);
+            return is_string($url) ? $url : home_url('/');
+        }
         $url = get_term_link($term);
         return is_string($url) ? $url : home_url('/');
     }
@@ -338,6 +406,9 @@ final class Frontend
             wp_enqueue_script('pkmt-frontend', PKMT_URL . 'assets/js/frontend.js', [], PKMT_VERSION, true);
             wp_localize_script('pkmt-frontend', 'pkmtData', [
                 'restUrl' => esc_url_raw(rest_url('pkmt/v1/articles')),
+                'livescoreUrl' => esc_url_raw(rest_url('pkmt/v1/livescore')),
+                /* translators: %s: update time in UTC */
+                'updatedLabel' => __('Updated %s UTC', 'padangkita-microsite-tags'),
             ]);
         } catch (Throwable $error) {
             self::logError('enqueue', $error);

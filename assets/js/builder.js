@@ -93,6 +93,8 @@
         data: {
           name: name,
           tag_id: template.tag_id,
+          target_type: template.target_type || 'tag',
+          target_id: template.target_id || template.tag_id,
           blocks: wp.blocks.serialize(blocks),
           settings: settings
         }

@@ -1,9 +1,12 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.1.0\n"
+"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.2.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: id_ID\n"
 "X-Domain: padangkita-microsite-tags\n"
+
+msgid "A microsite template failed to render and the theme archive was served instead. Last error: %s"
+msgstr ""
 
 msgid "A published template overrides its tag archive. Drafts stay invisible and the theme archive keeps serving."
 msgstr ""
@@ -11,10 +14,16 @@ msgstr ""
 msgid "Accent"
 msgstr ""
 
+msgid "Accent color"
+msgstr ""
+
+msgid "Action failed safely. The theme archive keeps serving visitors."
+msgstr ""
+
 msgid "Actions"
 msgstr ""
 
-msgid "Add Microsite Template"
+msgid "Add block"
 msgstr ""
 
 msgid "Article count"
@@ -29,19 +38,28 @@ msgstr ""
 msgid "Author"
 msgstr ""
 
+msgid "Automatic updates"
+msgstr "Pembaruan otomatis"
+
+msgid "Automatically update this plugin from GitHub releases"
+msgstr "Perbarui plugin ini otomatis dari rilis GitHub"
+
+msgid "Background image URL"
+msgstr ""
+
 msgid "Card fields"
 msgstr ""
 
 msgid "Check for updates now"
 msgstr "Periksa pembaruan sekarang"
 
-msgid "Comma separated TradingView symbols, for example NASDAQ:NDX, FTSE:UKX, TVC:GOLD."
+msgid "Close menu"
 msgstr ""
 
-msgid "Comma separated TradingView symbols. Empty uses the plugin setting."
+msgid "Color scheme"
 msgstr ""
 
-msgid "Comma separated post IDs in display order."
+msgid "Comma separated TradingView symbols. Empty uses the block default."
 msgstr ""
 
 msgid "Create Microsite Template from Tag"
@@ -53,29 +71,53 @@ msgstr ""
 msgid "Create from Tag"
 msgstr "Buat dari Tag"
 
+msgid "Custom background"
+msgstr ""
+
+msgid "Custom microsite"
+msgstr ""
+
+msgid "Dark"
+msgstr ""
+
 msgid "Date"
 msgstr ""
 
-msgid "Default disclaimer"
+msgid "Delete"
 msgstr ""
 
-msgid "Default ticker symbols"
+msgid "Delete template tables and settings when the plugin is uninstalled"
+msgstr "Hapus tabel template dan pengaturan saat plugin di-uninstall"
+
+msgid "Delete this template and its revisions?"
 msgstr ""
 
 msgid "Description"
 msgstr ""
 
+msgid "Disable"
+msgstr ""
+
 msgid "Disclaimer"
 msgstr ""
 
-msgid "Edit Microsite Template"
+msgid "Done."
+msgstr ""
+
+msgid "Draft saved. Visitors still see the theme archive until this template is published."
 msgstr ""
 
 msgid "Edit builder"
 msgstr ""
 
-msgid "Empty uses the plugin setting."
+msgid "Empty uses the block default."
 msgstr ""
+
+msgid "Empty uses the league name."
+msgstr "Kosong memakai nama liga."
+
+msgid "Every minute"
+msgstr "Setiap menit"
 
 msgid "Excerpt"
 msgstr ""
@@ -83,7 +125,19 @@ msgstr ""
 msgid "Eyebrow"
 msgstr ""
 
+msgid "Footer"
+msgstr ""
+
+msgid "Footer tagline"
+msgstr ""
+
+msgid "Forbidden."
+msgstr "Terlarang."
+
 msgid "Grid"
+msgstr ""
+
+msgid "Header"
 msgstr ""
 
 msgid "Heading"
@@ -94,6 +148,9 @@ msgstr ""
 
 msgid "Hero title"
 msgstr "Judul hero"
+
+msgid "Home"
+msgstr ""
 
 msgid "Hot and Featured first"
 msgstr ""
@@ -113,8 +170,23 @@ msgstr ""
 msgid "Lead + grid"
 msgstr ""
 
+msgid "League"
+msgstr "Liga"
+
+msgid "Light"
+msgstr ""
+
 msgid "List with thumbnails"
 msgstr ""
+
+msgid "Live"
+msgstr "Langsung"
+
+msgid "Livescore"
+msgstr "Livescore"
+
+msgid "Livescore could not be rendered. Check its settings."
+msgstr "Livescore tidak dapat ditampilkan. Periksa pengaturannya."
 
 msgid "Load market ticker"
 msgstr ""
@@ -122,10 +194,22 @@ msgstr ""
 msgid "Load more"
 msgstr "Muat lagi"
 
+msgid "Logo URL"
+msgstr ""
+
+msgid "Manual articles"
+msgstr ""
+
 msgid "Manual post IDs"
 msgstr ""
 
+msgid "Match count"
+msgstr "Jumlah pertandingan"
+
 msgid "Microsite Article List"
+msgstr ""
+
+msgid "Microsite Builder"
 msgstr ""
 
 msgid "Microsite Disclaimer"
@@ -134,13 +218,13 @@ msgstr ""
 msgid "Microsite Hero"
 msgstr ""
 
+msgid "Microsite Livescore"
+msgstr "Livescore Microsite"
+
 msgid "Microsite Tags"
 msgstr "Tag Microsite"
 
 msgid "Microsite Tags Settings"
-msgstr ""
-
-msgid "Microsite Template"
 msgstr ""
 
 msgid "Microsite Templates"
@@ -149,10 +233,34 @@ msgstr ""
 msgid "Microsite Ticker"
 msgstr ""
 
+msgid "Microsite display"
+msgstr ""
+
+msgid "Microsite logo URL"
+msgstr ""
+
+msgid "Microsite menu"
+msgstr ""
+
 msgid "Microsite pages"
 msgstr ""
 
+msgid "Microsite template"
+msgstr "Template microsite"
+
 msgid "Microsite templates only override tag archives while the Padangkita theme is active. Tag archives keep the active theme template."
+msgstr ""
+
+msgid "Mobile drawer"
+msgstr ""
+
+msgid "Mode"
+msgstr "Mode"
+
+msgid "No matches to show right now."
+msgstr "Tidak ada pertandingan untuk ditampilkan saat ini."
+
+msgid "No menu"
 msgstr ""
 
 msgid "No stories here yet."
@@ -164,10 +272,16 @@ msgstr ""
 msgid "None"
 msgstr ""
 
-msgid "None, use theme archive"
+msgid "Off by default. Templates stay in the database unless this is enabled."
 msgstr ""
 
 msgid "Only a published template overrides the archive. Drafts can be previewed first."
+msgstr ""
+
+msgid "Only leagues used by a published template are synced."
+msgstr "Hanya liga yang dipakai template terbit yang disinkronkan."
+
+msgid "Open menu"
 msgstr ""
 
 msgid "Optional second tag both articles must carry."
@@ -176,13 +290,13 @@ msgstr ""
 msgid "Order"
 msgstr ""
 
+msgid "Page"
+msgstr "Halaman"
+
 msgid "Page links"
 msgstr ""
 
 msgid "Pagination"
-msgstr ""
-
-msgid "Post IDs"
 msgstr ""
 
 msgid "Preset"
@@ -191,11 +305,56 @@ msgstr "Preset"
 msgid "Preview"
 msgstr "Pratinjau"
 
+msgid "Publish"
+msgstr "Terbitkan"
+
+msgid "Refresh seconds"
+msgstr "Refresh (detik)"
+
+msgid "Results"
+msgstr "Hasil"
+
+msgid "Rollback"
+msgstr ""
+
 msgid "Save assignment"
+msgstr ""
+
+msgid "Save draft"
+msgstr "Simpan draf"
+
+msgid "Save failed safely. Nothing was published."
 msgstr ""
 
 msgid "Save settings"
 msgstr "Simpan pengaturan"
+
+msgid "Saved."
+msgstr ""
+
+msgid "Scores: ESPN"
+msgstr "Skor: ESPN"
+
+msgid "Search"
+msgstr ""
+
+msgid "Search and pick up to 24 articles."
+msgstr ""
+
+msgid "Search articles"
+msgstr "Cari artikel"
+
+msgid "Search leagues"
+msgstr "Cari liga"
+
+msgid "Search pages"
+msgstr "Cari halaman"
+
+msgid "Search subtags"
+msgstr "Cari subtag"
+
+msgid "Search tags"
+msgstr "Cari tag"
 
 msgid "Section ID"
 msgstr ""
@@ -206,13 +365,16 @@ msgstr "Pengaturan"
 msgid "Settings saved."
 msgstr "Pengaturan tersimpan."
 
+msgid "Sidebar latest"
+msgstr ""
+
 msgid "Source tag for this section."
 msgstr ""
 
 msgid "Status"
 msgstr ""
 
-msgid "Subtag slug"
+msgid "Subtag"
 msgstr ""
 
 msgid "Symbols"
@@ -224,14 +386,38 @@ msgstr "Tag"
 msgid "Tag Assignment"
 msgstr "Penugasan Tag"
 
-msgid "Tag slug"
-msgstr ""
+msgid "Target"
+msgstr "Target"
+
+msgid "Target type"
+msgstr "Tipe target"
+
+msgid "Team logos"
+msgstr "Logo tim"
 
 msgid "Template"
 msgstr ""
 
+msgid "Template action failed."
+msgstr "Aksi template gagal."
+
+msgid "Template could not be created. Nothing was published."
+msgstr ""
+
+msgid "Template could not be loaded."
+msgstr "Template tidak dapat dimuat."
+
+msgid "Template could not be saved."
+msgstr "Template tidak dapat disimpan."
+
 msgid "Template name"
 msgstr "Nama template"
+
+msgid "Template not found."
+msgstr "Template tidak ditemukan."
+
+msgid "Template not found. The theme archive keeps serving visitors."
+msgstr ""
 
 msgid "Templates"
 msgstr "Template"
@@ -242,7 +428,22 @@ msgstr ""
 msgid "Text list"
 msgstr ""
 
+msgid "The action failed safely. The theme archive keeps serving visitors."
+msgstr ""
+
+msgid "The existing tag or page URL stays the same. No duplicate page is created."
+msgstr "URL tag atau halaman yang ada tetap sama. Tidak ada halaman duplikat yang dibuat."
+
+msgid "Theme default"
+msgstr ""
+
+msgid "This block could not be rendered. Check its settings."
+msgstr ""
+
 msgid "This creates a draft block template for the tag archive. No page is created and the tag URL does not change."
+msgstr ""
+
+msgid "This microsite template could not be rendered. The theme archive is still serving visitors. Check the template blocks and try the preview again."
 msgstr ""
 
 msgid "Ticker"
@@ -251,8 +452,29 @@ msgstr ""
 msgid "Title"
 msgstr ""
 
+msgid "Today"
+msgstr "Hari ini"
+
+msgid "Uninstall data"
+msgstr "Data uninstall"
+
 msgid "Unique within the template. Used by page links."
 msgstr ""
 
+msgid "Unpublish"
+msgstr "Batalkan terbit"
+
+msgid "Upcoming"
+msgstr "Mendatang"
+
+msgid "Updated"
+msgstr ""
+
+msgid "Updated %s UTC"
+msgstr "Diperbarui %s UTC"
+
 msgid "Updates"
 msgstr "Pembaruan"
+
+msgid "Use theme default"
+msgstr ""

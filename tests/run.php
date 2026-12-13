@@ -34,9 +34,11 @@ class WP_Query
                 throw new RuntimeException('Query failed.');
             }
         }
-        $posts = array_values($GLOBALS['pkmt_posts']);
+        $posts = array_values(($args['post_type'] ?? 'post') === 'page'
+            ? ($GLOBALS['pkmt_pages'] ?? []) : $GLOBALS['pkmt_posts']);
         if (!empty($args['post__in'])) {
-            $byId = $GLOBALS['pkmt_posts'];
+            $byId = ($args['post_type'] ?? 'post') === 'page'
+                ? ($GLOBALS['pkmt_pages'] ?? []) : $GLOBALS['pkmt_posts'];
             $posts = [];
             foreach ($args['post__in'] as $id) {
                 if (isset($byId[$id])) {
@@ -106,7 +108,7 @@ class WP_REST_Request
 
 class WP_REST_Response
 {
-    public function __construct(public mixed $data)
+    public function __construct(public mixed $data, public int $status = 200)
     {
     }
 }
@@ -168,7 +170,31 @@ function wp_list_pluck(array $list, string $field): array
 
 function get_post(mixed $post): ?object
 {
-    return is_object($post) ? $post : ($GLOBALS['pkmt_posts'][(int)$post] ?? null);
+    if (is_object($post)) {
+        return $post;
+    }
+    return $GLOBALS['pkmt_pages'][(int)$post] ?? $GLOBALS['pkmt_posts'][(int)$post] ?? null;
+}
+
+function is_page(): bool
+{
+    return $GLOBALS['pkmt_is_page'] ?? false;
+}
+
+function get_the_ID(): int
+{
+    return (int)($GLOBALS['pkmt_page_id'] ?? 0);
+}
+
+function url_to_postid(string $url): int
+{
+    $path = trim((string)parse_url($url, PHP_URL_PATH), '/');
+    foreach (($GLOBALS['pkmt_pages'] ?? []) as $page) {
+        if (($page->post_name ?? '') === $path) {
+            return (int)$page->ID;
+        }
+    }
+    return 0;
 }
 
 function _prime_post_caches(array $ids, bool $meta = true, bool $terms = true): void
@@ -192,6 +218,100 @@ function is_wp_error(mixed $value): bool
 
 class WP_Error
 {
+    public function __construct(
+        public string $code = '',
+        public string $message = '',
+        public mixed $data = null
+    ) {
+    }
+}
+
+function wp_salt(string $scheme = 'auth'): string
+{
+    return 'test-salt-' . $scheme;
+}
+
+function add_transient(string $key, mixed $value, int $ttl = 0): bool
+{
+    if (array_key_exists($key, $GLOBALS['pkmt_transients'])) {
+        return false;
+    }
+    $GLOBALS['pkmt_transients'][$key] = $value;
+    return true;
+}
+
+function wp_remote_get(string $url, array $args = []): mixed
+{
+    $GLOBALS['pkmt_remote_urls'][] = $url;
+    $GLOBALS['pkmt_remote_args'][] = $args;
+    if (!empty($GLOBALS['pkmt_remote_queue'])) {
+        return array_shift($GLOBALS['pkmt_remote_queue']);
+    }
+    return new WP_Error('no_fixture', 'No fixture queued.');
+}
+
+function wp_remote_retrieve_response_code(mixed $response): int
+{
+    return is_array($response) ? (int)($response['code'] ?? 0) : 0;
+}
+
+function wp_remote_retrieve_body(mixed $response): string
+{
+    return is_array($response) ? (string)($response['body'] ?? '') : '';
+}
+
+function wp_remote_retrieve_header(mixed $response, string $header): string
+{
+    return is_array($response) ? (string)($response['headers'][strtolower($header)] ?? '') : '';
+}
+
+function wp_upload_dir(): array
+{
+    $base = sys_get_temp_dir() . '/pkmt-test-uploads';
+    return ['basedir' => $base, 'baseurl' => 'https://example.test/wp-content/uploads'];
+}
+
+function wp_mkdir_p(string $dir): bool
+{
+    return is_dir($dir) || mkdir($dir, 0775, true);
+}
+
+function wp_next_scheduled(string $hook, array $args = []): mixed
+{
+    return $GLOBALS['pkmt_cron'][$hook] ?? false;
+}
+
+function wp_schedule_event(int $time, string $recurrence, string $hook): bool
+{
+    $GLOBALS['pkmt_cron'][$hook] = $time;
+    return true;
+}
+
+function wp_schedule_single_event(int $time, string $hook, array $args = []): bool
+{
+    $GLOBALS['pkmt_cron'][$hook] = $time;
+    return true;
+}
+
+function wp_clear_scheduled_hook(string $hook): bool
+{
+    unset($GLOBALS['pkmt_cron'][$hook]);
+    return true;
+}
+
+function wp_timezone_string(): string
+{
+    return 'UTC';
+}
+
+function register_block_type(string $name, array $args = []): void
+{
+    $GLOBALS['pkmt_blocks'][$name] = $args;
+}
+
+function register_rest_route(string $namespace, string $route, array $args = []): void
+{
+    $GLOBALS['pkmt_routes'][$namespace . $route] = $args;
 }
 
 function get_term_by(string $field, string $value, string $taxonomy): ?object
@@ -477,8 +597,8 @@ class FakeWpdb
     public int $insert_id = 0;
     public bool $missing = false;
     public bool $fail = false;
-    public array $tables = ['wp_pkmt_templates' => [], 'wp_pkmt_template_revisions' => []];
-    private array $nextId = ['wp_pkmt_templates' => 1, 'wp_pkmt_template_revisions' => 1];
+    public array $tables = ['wp_pkmt_templates' => [], 'wp_pkmt_template_revisions' => [], 'wp_pkmt_livescore_matches' => []];
+    private array $nextId = ['wp_pkmt_templates' => 1, 'wp_pkmt_template_revisions' => 1, 'wp_pkmt_livescore_matches' => 1];
 
     public function get_charset_collate(): string
     {
@@ -511,6 +631,15 @@ class FakeWpdb
         if (preg_match("/SHOW TABLES LIKE '([^']+)'/", $sql, $m)) {
             return $m[1];
         }
+        if (str_contains($sql, 'wp_pkmt_livescore_matches')
+            && preg_match("/source = '([^']+)' AND external_id = '([^']+)'/", $sql, $m)) {
+            foreach ($this->tables['wp_pkmt_livescore_matches'] as $row) {
+                if ($row->source === $m[1] && $row->external_id === $m[2]) {
+                    return $row->id;
+                }
+            }
+            return null;
+        }
         return null;
     }
 
@@ -528,6 +657,11 @@ class FakeWpdb
         if (preg_match('/WHERE tag_id = (\d+)/', $sql, $m)) {
             $rows = array_filter($rows, static fn (object $r): bool => $r->tag_id === (int)$m[1]);
         }
+        if (preg_match("/WHERE target_type = '([^']+)' AND target_id = (\d+)/", $sql, $m)) {
+            $rows = array_filter($rows, static fn (object $r): bool =>
+                ($r->target_type ?? 'tag') === $m[1]
+                && (int)($r->target_id ?? $r->tag_id ?? 0) === (int)$m[2]);
+        }
         if (str_contains($sql, "status = 'published'")) {
             $rows = array_filter($rows, static fn (object $r): bool => $r->status === 'published');
         }
@@ -544,6 +678,36 @@ class FakeWpdb
         if (!$this->guard()) {
             return false;
         }
+        if (str_contains($sql, "target_type = 'page' AND status = 'published'")) {
+            return array_values(array_filter(
+                $this->tables['wp_pkmt_templates'],
+                static fn (object $r): bool => ($r->target_type ?? '') === 'page'
+                    && $r->status === 'published'
+            ));
+        }
+        if (str_contains($sql, 'wp_pkmt_livescore_matches')) {
+            $rows = array_values($this->tables['wp_pkmt_livescore_matches']);
+            if (preg_match("/league_slug = '([^']+)'/", $sql, $m)) {
+                $rows = array_values(array_filter($rows, static fn (object $r): bool => $r->league_slug === $m[1]));
+            }
+            if (preg_match("/status = '([^']+)'/", $sql, $m)) {
+                $rows = array_values(array_filter($rows, static fn (object $r): bool => $r->status === $m[1]));
+            }
+            if (preg_match("/kickoff_at >= '([^']+)'/", $sql, $m)) {
+                $rows = array_values(array_filter($rows, static fn (object $r): bool => $r->kickoff_at >= $m[1]));
+            }
+            if (preg_match("/kickoff_at < '([^']+)'/", $sql, $m)) {
+                $rows = array_values(array_filter($rows, static fn (object $r): bool => $r->kickoff_at < $m[1]));
+            }
+            usort($rows, static fn (object $a, object $b): int => strcmp($a->kickoff_at, $b->kickoff_at));
+            if (str_contains($sql, 'kickoff_at DESC')) {
+                $rows = array_reverse($rows);
+            }
+            if (preg_match('/LIMIT (\d+)/', $sql, $m)) {
+                $rows = array_slice($rows, 0, (int)$m[1]);
+            }
+            return $rows;
+        }
         return array_reverse(array_values($this->tables['wp_pkmt_templates']));
     }
 
@@ -551,6 +715,15 @@ class FakeWpdb
     {
         if (!$this->guard()) {
             return false;
+        }
+        if (str_contains($sql, 'SELECT blocks FROM wp_pkmt_templates')) {
+            $blocks = [];
+            foreach ($this->tables['wp_pkmt_templates'] as $row) {
+                if ($row->status === 'published') {
+                    $blocks[] = $row->blocks;
+                }
+            }
+            return array_slice($blocks, 0, 50);
         }
         return [];
     }
@@ -607,6 +780,38 @@ class FakeWpdb
         if (!$this->guard()) {
             return false;
         }
+        if (str_contains($sql, "SET target_type = 'tag', target_id = tag_id")) {
+            $table = str_contains($sql, 'wp_pkmt_template_revisions')
+                ? 'wp_pkmt_template_revisions' : 'wp_pkmt_templates';
+            foreach ($this->tables[$table] as $row) {
+                if (empty($row->target_id) && !empty($row->tag_id)) {
+                    $row->target_type = 'tag';
+                    $row->target_id = $row->tag_id;
+                }
+            }
+            return true;
+        }
+        if (preg_match("/UPDATE wp_pkmt_templates SET status = .draft..*WHERE target_type = '([^']+)' AND target_id = (\d+).*AND id <> (\d+)/s", $sql, $m)) {
+            foreach ($this->tables['wp_pkmt_templates'] as $row) {
+                if (($row->target_type ?? 'tag') === $m[1]
+                    && (int)($row->target_id ?? $row->tag_id ?? 0) === (int)$m[2]
+                    && $row->status === 'published' && $row->id !== (int)$m[3]) {
+                    $row->status = 'draft';
+                }
+            }
+            return true;
+        }
+        if (str_contains($sql, 'DELETE FROM wp_pkmt_livescore_matches')
+            && preg_match("/kickoff_at < '([^']+)'/", $sql, $m)) {
+            $deleted = 0;
+            foreach ($this->tables['wp_pkmt_livescore_matches'] as $id => $row) {
+                if ($row->kickoff_at < $m[1] && $deleted < 500) {
+                    unset($this->tables['wp_pkmt_livescore_matches'][$id]);
+                    $deleted++;
+                }
+            }
+            return $deleted;
+        }
         if (preg_match('/UPDATE wp_pkmt_templates SET status = .draft..*WHERE tag_id = (\d+).*AND id <> (\d+)/s', $sql, $m)) {
             foreach ($this->tables['wp_pkmt_templates'] as $row) {
                 if ($row->tag_id === (int)$m[1] && $row->status === 'published' && $row->id !== (int)$m[2]) {
@@ -619,9 +824,13 @@ class FakeWpdb
 }
 
 
-function get_permalink(object $post): string
+function get_permalink(mixed $post): string
 {
-    return 'https://example.test/story-' . $post->ID . '/';
+    $object = get_post($post);
+    if ($object && !empty($object->post_name)) {
+        return 'https://example.test/' . $object->post_name . '/';
+    }
+    return 'https://example.test/story-' . ($object->ID ?? (int)$post) . '/';
 }
 
 function get_the_title(mixed $post): string
@@ -677,7 +886,7 @@ function esc_url_raw(string $url): string
 
 function get_post_meta(int $id, string $key, bool $single = false): mixed
 {
-    return '';
+    return $GLOBALS['pkmt_post_meta'][$id][$key] ?? '';
 }
 
 function single_tag_title(string $prefix = '', bool $display = true): string
@@ -685,7 +894,7 @@ function single_tag_title(string $prefix = '', bool $display = true): string
     return 'Stock Market';
 }
 
-define('PKMT_VERSION', '0.1.1');
+define('PKMT_VERSION', '0.2.0');
 define('PKMT_FILE', __DIR__ . '/../padangkita-microsite-tags.php');
 define('PKMT_DIR', __DIR__ . '/../');
 define('PKMT_URL', 'https://example.test/wp-content/plugins/padangkita-microsite-tags/');
@@ -698,7 +907,15 @@ $GLOBALS['pkmt_site_transients'] = [];
 $GLOBALS['pkmt_ddl'] = [];
 $GLOBALS['wpdb'] = new FakeWpdb();
 
+$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36';
+$_SERVER['REMOTE_ADDR'] = '203.0.113.10';
+$_SERVER['HTTP_REFERER'] = 'https://example.test/tag/stock-market/';
+$GLOBALS['pkmt_remote_queue'] = [];
+$GLOBALS['pkmt_remote_urls'] = [];
+$GLOBALS['pkmt_cron'] = [];
 require __DIR__ . '/../inc/Presets.php';
+require __DIR__ . '/../inc/RestGuard.php';
+require __DIR__ . '/../inc/Livescore.php';
 require __DIR__ . '/../inc/Blocks.php';
 require __DIR__ . '/../inc/Templates.php';
 require __DIR__ . '/../inc/Frontend.php';
@@ -707,6 +924,8 @@ require __DIR__ . '/../inc/Plugin.php';
 require __DIR__ . '/../inc/Admin.php';
 
 use Padangkita\MicrositeTags\Blocks;
+use Padangkita\MicrositeTags\Livescore;
+use Padangkita\MicrositeTags\RestGuard;
 use Padangkita\MicrositeTags\Frontend;
 use Padangkita\MicrositeTags\Presets;
 use Padangkita\MicrositeTags\Templates;
@@ -765,7 +984,7 @@ check('preset creates no page markup', !str_contains($preset, 'wp:core/page'));
 
 $release = Updater::parseRelease([
     'tag_name' => 'v0.2.0',
-    'html_url' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/tag/v0.2.0',
+    'html_url' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/tag/v0.3.0',
     'body' => 'Changes',
     'assets' => [
         ['name' => 'other.zip', 'browser_download_url' => 'https://example.test/other.zip'],
@@ -799,6 +1018,7 @@ check('schema uses own tables', str_contains($schema, 'wp_pkmt_templates')
     && str_contains($schema, 'wp_pkmt_template_revisions'));
 check('schema indexes lookup paths', str_contains($schema, 'KEY tag_status (tag_id,status)')
     && str_contains($schema, 'KEY status_updated (status,updated_at)')
+    && str_contains($schema, 'KEY target_status (target_type,target_id,status)')
     && str_contains($schema, 'KEY author_id (author_id)')
     && str_contains($schema, 'KEY template_created (template_id,created_at)'));
 check('schema does not index longtext', !preg_match('/KEY [^\n]*\((blocks|settings)\)/', $schema));
@@ -989,11 +1209,24 @@ Blocks::invalidateCache();
 Blocks::queryArticles($cacheAttrs, 1, 0, []);
 check('cache invalidation forces a fresh query', $GLOBALS['pkmt_query_count'] > $queriesAfterFirst);
 
+$guardTemplateId = Templates::create([
+    'name' => 'Guard page', 'tag_id' => 101,
+    'blocks' => '<!-- wp:padangkita/microsite-article-list {"uid":"list","tagSlug":"stock-market","subtagSlug":""} /-->'
+        . "\n\n" . '<!-- wp:padangkita/microsite-livescore {"leagueSlug":"eng.1","mode":"today","limit":10} /-->',
+    'settings' => [], 'author_id' => 2,
+]);
+Templates::publish($guardTemplateId);
+$_SERVER['HTTP_REFERER'] = 'https://example.test/tag/stock-market/';
 $GLOBALS['pkmt_query_args'] = [];
 $loadMore = Blocks::restArticles(new WP_REST_Request([
     'attrs' => json_encode(['tagSlug' => 'stock-market', 'count' => 9999, 'pagination' => 'load-more']),
     'offset' => 99999,
     'exclude' => implode(',', range(1, 500)),
+    '_headers' => [
+        'referer' => 'https://example.test/tag/stock-market/',
+        'X-PKMT-Token' => RestGuard::issueToken('articles', Blocks::articlesBinding(['tagSlug' => 'stock-market'])),
+        'user-agent' => $_SERVER['HTTP_USER_AGENT'],
+    ],
 ]));
 $loadMoreQuery = $GLOBALS['pkmt_query_args'][array_key_last($GLOBALS['pkmt_query_args'])] ?? [];
 check('load more request is capped', count($loadMore->data['ids']) <= 24
@@ -1007,7 +1240,7 @@ $GLOBALS['pkmt_get_terms_args'] = [];
 $GLOBALS['pkmt_transients'] = [];
 $searchRequest = new WP_REST_Request([
     'type' => 'tag', 'taxonomy' => 'post_tag', 'q' => 'Tag', 'value' => 'id',
-    '_headers' => ['X-WP-Nonce' => 'valid'],
+    '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://example.test/wp-admin/admin.php?page=pkmt-builder'],
 ]);
 check('search requires capability and nonce', Blocks::searchPermission($searchRequest)
     && !Blocks::searchPermission(new WP_REST_Request(['_headers' => []])));
@@ -1022,7 +1255,7 @@ check('tag search cache avoids a second term query', $GLOBALS['pkmt_get_terms_ca
     && $searchAgain->data === $search->data);
 $badTaxonomy = Blocks::restSearch(new WP_REST_Request([
     'type' => 'tag', 'taxonomy' => 'category', 'q' => 'Tag', 'value' => 'id',
-    '_headers' => ['X-WP-Nonce' => 'valid'],
+    '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://example.test/wp-admin/admin.php?page=pkmt-builder'],
 ]));
 check('search rejects unknown taxonomy', $badTaxonomy->data['results'] === []);
 
@@ -1040,13 +1273,15 @@ check('settings render has no ticker or disclaimer fields',
     !str_contains($settingsHtml, 'ticker_symbols')
     && !str_contains($settingsHtml, 'Default ticker symbols')
     && !str_contains($settingsHtml, 'Default disclaimer')
+    && !str_contains($settingsHtml, 'Livescore')
     && str_contains($settingsHtml, 'Automatic updates')
     && str_contains($settingsHtml, 'Uninstall data'));
 check('settings create assign render no full tag list with 8000 tags',
     $GLOBALS['pkmt_get_terms_calls'] === 0
     && !str_contains($settingsHtml . $createHtml . $assignHtml, 'Tag 8000')
-    && substr_count($createHtml, '<option') <= 5
-    && substr_count($assignHtml, '<option') <= 5
+    && substr_count($createHtml, '<option') <= 8
+    && substr_count($assignHtml, '<option') <= 8
+    && str_contains($createHtml, 'pkmt-target-type')
     && str_contains($createHtml, 'pkmt-tag-select')
     && str_contains($assignHtml, 'pkmt-tag-select'));
 
@@ -1054,9 +1289,9 @@ check('settings create assign render no full tag list with 8000 tags',
 $GLOBALS['pkmt_site_transients']['pkmt_update_release'] = [
     'time' => time(),
     'release' => [
-        'version' => '0.2.0',
-        'package' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/download/v0.2.0/padangkita-microsite-tags-0.2.0.zip',
-        'url' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/tag/v0.2.0',
+        'version' => '0.3.0',
+        'package' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/download/v0.3.0/padangkita-microsite-tags-0.3.0.zip',
+        'url' => 'https://github.com/ArrayIterator/padangkita-microsite-tags/releases/tag/v0.3.0',
         'body' => 'Release notes',
     ],
 ];
@@ -1066,12 +1301,12 @@ $updateTransient->response = [];
 $updateTransient = Updater::checkForUpdates($updateTransient);
 $updateItem = $updateTransient->response['padangkita-microsite-tags/padangkita-microsite-tags.php'] ?? null;
 check('updater injects GitHub release package into update transient',
-    is_object($updateItem) && $updateItem->new_version === '0.2.0'
-    && str_ends_with($updateItem->package, 'padangkita-microsite-tags-0.2.0.zip'));
+    is_object($updateItem) && $updateItem->new_version === '0.3.0'
+    && str_ends_with($updateItem->package, 'padangkita-microsite-tags-0.3.0.zip'));
 $pluginInfo = Updater::pluginApi(false, 'plugin_information', (object)['slug' => 'padangkita-microsite-tags']);
 check('updater plugin info uses release package', is_object($pluginInfo)
-    && $pluginInfo->version === '0.2.0'
-    && str_ends_with($pluginInfo->download_link, 'padangkita-microsite-tags-0.2.0.zip'));
+    && $pluginInfo->version === '0.3.0'
+    && str_ends_with($pluginInfo->download_link, 'padangkita-microsite-tags-0.3.0.zip'));
 $GLOBALS['pkmt_options']['pkmt_settings'] = ['auto_update' => 1];
 check('auto update defaults on for this plugin only',
     Updater::autoUpdate(false, $updateItem) === true
@@ -1099,6 +1334,349 @@ foreach (['inc', 'assets', 'templates'] as $dir) {
 $mainBody = (string)file_get_contents(__DIR__ . '/../padangkita-microsite-tags.php');
 check('no admin ajax anywhere, REST only', $ajaxHits === []
     && preg_match('/admin-ajax|wp_ajax_/', $mainBody) !== 1);
+
+
+// Livescore + strict REST guard.
+check('referer own host passes', RestGuard::refererAllowed('https://example.test/tag/football/'));
+check('referer outer host rejected', !RestGuard::refererAllowed('https://evil.test/tag/football/'));
+check('referer subdomain rejected', !RestGuard::refererAllowed('https://sub.example.test/tag/football/'));
+check('referer empty rejected', !RestGuard::refererAllowed(''));
+check('referer bad scheme rejected', !RestGuard::refererAllowed('javascript://example.test/x'));
+$goodToken = RestGuard::issueToken('livescore', 'eng.1|today|10');
+check('token correct passes', RestGuard::tokenValid($goodToken, 'livescore', 'eng.1|today|10'));
+check('token payload mismatch rejected', !RestGuard::tokenValid($goodToken, 'livescore', 'eng.1|results|10'));
+check('token forged rejected', !RestGuard::tokenValid($goodToken . 'x', 'livescore', 'eng.1|today|10'));
+$expiredPayload = rtrim(strtr(base64_encode(json_encode([
+    's' => 'livescore', 'b' => 'eng.1|today|10', 'exp' => time() - 60,
+])), '+/', '-_'), '=');
+$expiredToken = $expiredPayload . '.' . hash_hmac('sha256', $expiredPayload, 'test-salt-auth');
+check('token expired rejected', !RestGuard::tokenValid($expiredToken, 'livescore', 'eng.1|today|10'));
+check('bot user agents rejected', RestGuard::botLike('') && RestGuard::botLike('curl/8.0')
+    && !RestGuard::botLike($_SERVER['HTTP_USER_AGENT']));
+
+$GLOBALS['pkmt_can'] = true;
+$adminRequest = new WP_REST_Request(['_headers' => [
+    'X-WP-Nonce' => 'valid',
+    'referer' => 'https://example.test/wp-admin/admin.php?page=pkmt-builder',
+]]);
+check('admin guard capability nonce admin referer passes', RestGuard::adminAllowed($adminRequest));
+check('admin guard frontend referer rejected', !RestGuard::adminAllowed(new WP_REST_Request(['_headers' => [
+    'X-WP-Nonce' => 'valid', 'referer' => 'https://example.test/tag/stock-market/',
+]])));
+check('admin guard outer referer rejected', !RestGuard::adminAllowed(new WP_REST_Request(['_headers' => [
+    'X-WP-Nonce' => 'valid', 'referer' => 'https://evil.test/wp-admin/admin.php',
+]])));
+
+$livescoreSchema = Livescore::schema();
+check('livescore own table with optimized indexes',
+    str_contains($livescoreSchema, 'wp_pkmt_livescore_matches')
+    && str_contains($livescoreSchema, 'UNIQUE KEY source_external (source,external_id)')
+    && str_contains($livescoreSchema, 'KEY league_kickoff (league_slug,kickoff_at)')
+    && str_contains($livescoreSchema, 'KEY status_kickoff (status,kickoff_at)'));
+check('league catalog includes Indonesia and caps search at 20',
+    isset(Livescore::leagues()['idn.1'])
+    && count(Livescore::searchLeagues('')) === 20
+    && Livescore::searchLeagues('indonesian')[0]['id'] === 'idn.1');
+check('livescore attrs capped', Livescore::sanitizeAttrs([
+    'leagueSlug' => 'evil', 'mode' => 'bogus', 'limit' => 999, 'refreshInterval' => 1,
+]) === [
+    'title' => '', 'leagueSlug' => 'eng.1', 'mode' => 'today',
+    'limit' => 24, 'refreshInterval' => 30, 'showLogo' => true,
+]);
+
+$png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=');
+$logoDir = wp_upload_dir()['basedir'] . '/padangkita-microsite-tags/logos';
+if (is_dir($logoDir)) {
+    foreach (glob($logoDir . '/*') ?: [] as $file) {
+        unlink($file);
+    }
+}
+$scoreboard = static function (int $homeScore): string {
+    return (string)json_encode([
+        'leagues' => [['slug' => 'eng.1', 'name' => 'English Premier League']],
+        'events' => [
+            [
+                'id' => '401', 'date' => gmdate('Y-m-d\TH:i:s\Z', time() - 3600),
+                'status' => [
+                    'displayClock' => "67'",
+                    'type' => ['state' => 'in', 'shortDetail' => "67'", 'detail' => "67'"],
+                ],
+                'competitions' => [[
+                    'competitors' => [
+                        ['homeAway' => 'home', 'id' => '359', 'score' => (string)$homeScore,
+                            'team' => ['id' => '359', 'displayName' => 'Arsenal',
+                                'logo' => 'https://a.espncdn.com/i/teamlogos/soccer/500/359.png']],
+                        ['homeAway' => 'away', 'id' => '349', 'score' => '1',
+                            'team' => ['id' => '349', 'displayName' => 'AFC Bournemouth',
+                                'logo' => 'https://a.espncdn.com/i/teamlogos/soccer/500/349.png']],
+                    ],
+                ]],
+            ],
+            [
+                'id' => '402', 'date' => gmdate('Y-m-d\TH:i:s\Z', time() + 7200),
+                'status' => ['displayClock' => '', 'type' => ['state' => 'pre', 'shortDetail' => '']],
+                'competitions' => [[
+                    'competitors' => [
+                        ['homeAway' => 'home', 'id' => '364', 'score' => '0',
+                            'team' => ['id' => '364', 'displayName' => 'Liverpool', 'logo' => '']],
+                        ['homeAway' => 'away', 'id' => '382', 'score' => '0',
+                            'team' => ['id' => '382', 'displayName' => 'Manchester City', 'logo' => '']],
+                    ],
+                ]],
+            ],
+        ],
+    ]);
+};
+$GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] = [];
+$GLOBALS['pkmt_transients'] = [];
+unset($GLOBALS['pkmt_options']['pkmt_livescore_attempt_eng_1']);
+$GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 200, 'body' => $scoreboard(2), 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $png, 'headers' => ['content-type' => 'image/png']],
+    ['code' => 200, 'body' => $png, 'headers' => ['content-type' => 'image/png']],
+];
+$GLOBALS['pkmt_remote_urls'] = [];
+$sync = Livescore::syncLeague('eng.1', true);
+$matches = Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'today', 'limit' => 999]);
+check('espn sync parses upserts and queries capped matches',
+    $sync['ok'] && $sync['count'] === 2 && count($matches) === 2
+    && $matches[0]['homeName'] === 'Arsenal' && $matches[0]['homeScore'] === 2
+    && $matches[0]['status'] === 'live' && $matches[0]['minute'] === "67'"
+    && $matches[1]['homeScore'] === null);
+check('club logos cached locally once with hash name',
+    str_contains($matches[0]['homeLogo'], '/wp-content/uploads/padangkita-microsite-tags/logos/')
+    && str_ends_with($matches[0]['homeLogo'], '.png')
+    && is_file($logoDir . '/' . basename($matches[0]['homeLogo']))
+    && !str_contains($matches[0]['homeLogo'], 'espncdn'));
+$remoteAfterSync = count($GLOBALS['pkmt_remote_urls']);
+$throttled = Livescore::syncLeague('eng.1');
+check('sync throttle skips without fetching', $throttled['skipped']
+    && count($GLOBALS['pkmt_remote_urls']) === $remoteAfterSync);
+$GLOBALS['pkmt_transients']['pkmt_livescore_lock_eng_1'] = 'held';
+$locked = Livescore::syncLeague('eng.1', true);
+check('sync lock prevents double run', $locked['skipped'] && $locked['error'] === 'locked'
+    && count($GLOBALS['pkmt_remote_urls']) === $remoteAfterSync);
+unset($GLOBALS['pkmt_transients']['pkmt_livescore_lock_eng_1']);
+$GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 200, 'body' => $scoreboard(3), 'headers' => ['content-type' => 'application/json']],
+];
+$syncAgain = Livescore::syncLeague('eng.1', true);
+$matchesAgain = Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10]);
+check('upsert updates without duplicates and reuses cached logos',
+    $syncAgain['ok'] && count($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches']) === 2
+    && $matchesAgain[0]['homeScore'] === 3);
+$GLOBALS['pkmt_remote_queue'] = [['code' => 403, 'body' => 'Forbidden', 'headers' => []]];
+$sync403 = Livescore::syncLeague('eng.1', true);
+check('403 keeps last good livescore', !$sync403['ok']
+    && Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10])[0]['homeScore'] === 3);
+$GLOBALS['pkmt_remote_queue'] = [['code' => 200, 'body' => '{broken', 'headers' => []]];
+$syncBroken = Livescore::syncLeague('eng.1', true);
+check('broken JSON keeps last good livescore', !$syncBroken['ok']
+    && Livescore::queryMatches(['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10])[0]['homeScore'] === 3);
+
+check('logo invalid host fallback', Livescore::cacheLogo('https://evil.test/logo.png') === '');
+$GLOBALS['pkmt_remote_queue'] = [[
+    'code' => 200, 'body' => '<html>no</html>', 'headers' => ['content-type' => 'text/html'],
+]];
+check('logo invalid content type fallback',
+    Livescore::cacheLogo('https://a.espncdn.com/i/teamlogos/soccer/500/999.png') === '');
+$badgeHtml = Livescore::renderMatches([[
+    'externalId' => 'x', 'leagueSlug' => 'eng.1', 'leagueName' => 'Premier League',
+    'homeId' => '', 'homeName' => 'Arsenal', 'homeLogo' => '',
+    'awayId' => '', 'awayName' => 'Chelsea', 'awayLogo' => '',
+    'homeScore' => null, 'awayScore' => null, 'status' => 'scheduled',
+    'statusDetail' => '', 'minute' => '', 'kickoffAt' => gmdate('Y-m-d H:i:s', time() + 3600),
+    'updatedAt' => gmdate('Y-m-d H:i:s'),
+]], ['leagueSlug' => 'eng.1', 'mode' => 'upcoming', 'limit' => 10, 'showLogo' => true]);
+check('missing logo renders initial badge', str_contains($badgeHtml, 'pkmt-livescore__badge')
+    && str_contains($badgeHtml, '>AR</span>'));
+
+$oldId = 900;
+$GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'][$oldId] = (object)[
+    'id' => $oldId, 'source' => 'espn', 'external_id' => 'old', 'league_slug' => 'eng.1',
+    'league_name' => 'Premier League', 'home_id' => '', 'home_name' => 'Old', 'home_logo' => '',
+    'away_id' => '', 'away_name' => 'Older', 'away_logo' => '', 'home_score' => 0,
+    'away_score' => 0, 'status' => 'finished', 'status_detail' => 'FT', 'minute' => '',
+    'kickoff_at' => gmdate('Y-m-d H:i:s', time() - 40 * 86400),
+    'updated_at' => gmdate('Y-m-d H:i:s', time() - 40 * 86400),
+];
+check('cleanup removes matches older than 30 days', Livescore::cleanup() === 1
+    && !isset($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'][$oldId]));
+
+$livescoreHeaders = static fn (string $referer, string $token): array => [
+    'referer' => $referer,
+    'X-PKMT-Token' => $token,
+    'user-agent' => $_SERVER['HTTP_USER_AGENT'],
+];
+$liveToken = RestGuard::issueToken('livescore', Livescore::binding([
+    'leagueSlug' => 'eng.1', 'mode' => 'today', 'limit' => 10,
+]));
+$liveRest = Livescore::restLivescore(new WP_REST_Request([
+    'league' => 'eng.1', 'mode' => 'today', 'limit' => 10,
+    '_headers' => $livescoreHeaders('https://example.test/tag/stock-market/', $liveToken),
+]));
+check('livescore REST token and page referer passes', $liveRest->status === 200
+    && count($liveRest->data['matches']) === 2
+    && str_contains($liveRest->data['html'], 'Arsenal'));
+check('livescore REST outer referer rejected 403', Livescore::restLivescore(new WP_REST_Request([
+    'league' => 'eng.1', 'mode' => 'today', 'limit' => 10,
+    '_headers' => $livescoreHeaders('https://evil.test/tag/stock-market/', $liveToken),
+]))->status === 403);
+check('livescore REST empty referer rejected 403', Livescore::restLivescore(new WP_REST_Request([
+    'league' => 'eng.1', 'mode' => 'today', 'limit' => 10,
+    '_headers' => $livescoreHeaders('', $liveToken),
+]))->status === 403);
+check('livescore REST forged token rejected 403', Livescore::restLivescore(new WP_REST_Request([
+    'league' => 'eng.1', 'mode' => 'today', 'limit' => 10,
+    '_headers' => $livescoreHeaders('https://example.test/tag/stock-market/', $liveToken . 'x'),
+]))->status === 403);
+check('livescore REST different page rejected 403', Livescore::restLivescore(new WP_REST_Request([
+    'league' => 'eng.1', 'mode' => 'today', 'limit' => 10,
+    '_headers' => $livescoreHeaders('https://example.test/tag/earnings/', $liveToken),
+]))->status === 403);
+check('livescore REST payload mismatch rejected 403', Livescore::restLivescore(new WP_REST_Request([
+    'league' => 'eng.1', 'mode' => 'results', 'limit' => 10,
+    '_headers' => $livescoreHeaders('https://example.test/tag/stock-market/', $liveToken),
+]))->status === 403);
+check('load more outer referer rejected 403', Blocks::restArticles(new WP_REST_Request([
+    'attrs' => json_encode(['tagSlug' => 'stock-market', 'count' => 3]),
+    '_headers' => $livescoreHeaders(
+        'https://evil.test/tag/stock-market/',
+        RestGuard::issueToken('articles', Blocks::articlesBinding(['tagSlug' => 'stock-market']))
+    ),
+]))->status === 403);
+$leagueSearch = Blocks::restSearch(new WP_REST_Request([
+    'type' => 'league', 'q' => 'premier',
+    '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://example.test/wp-admin/admin.php?page=pkmt-builder'],
+]));
+check('league search admin REST capped results', $leagueSearch->status === 200
+    && $leagueSearch->data['results'][0]['id'] === 'eng.1');
+check('league search outer referer rejected', Blocks::restSearch(new WP_REST_Request([
+    'type' => 'league', 'q' => 'premier',
+    '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://evil.test/wp-admin/admin.php'],
+]))->status === 403);
+$footballPreset = Presets::content('football', 'football', 'Football');
+check('football preset includes livescore block',
+    str_contains($footballPreset, 'wp:padangkita/microsite-livescore'));
+check('published leagues discovered from templates',
+    in_array('eng.1', Livescore::publishedLeagues(), true));
+$GLOBALS['pkmt_cron'] = [];
+Livescore::ensureCron();
+check('livescore cron scheduled', isset($GLOBALS['pkmt_cron'][Livescore::SYNC_HOOK])
+    && isset($GLOBALS['pkmt_cron'][Livescore::CLEANUP_HOOK]));
+
+
+
+// Pages target + virtual page templates.
+$GLOBALS['pkmt_pages'] = [];
+for ($i = 1; $i <= 30; $i++) {
+    $page = new stdClass();
+    $page->ID = 500 + $i;
+    $page->post_title = 'Football Page ' . $i;
+    $page->post_name = $i === 1 ? 'football' : 'football-page-' . $i;
+    $page->post_type = 'page';
+    $page->post_author = 2;
+    $page->post_excerpt = '';
+    $page->tags = [];
+    $GLOBALS['pkmt_pages'][$page->ID] = $page;
+}
+$legacyId = Templates::create([
+    'name' => 'Legacy tag template', 'tag_id' => 777, 'blocks' => $heroBlocks,
+    'settings' => [], 'author_id' => 2,
+]);
+$GLOBALS['wpdb']->tables['wp_pkmt_templates'][$legacyId]->target_type = 'tag';
+$GLOBALS['wpdb']->tables['wp_pkmt_templates'][$legacyId]->target_id = 0;
+Templates::install();
+check('migration backfills legacy tag target',
+    Templates::get($legacyId)['target_type'] === 'tag'
+    && Templates::get($legacyId)['target_id'] === 777);
+$pageBlocks = '<!-- wp:padangkita/microsite-hero {"title":"Football Page"} /-->';
+$pageTemplateId = Templates::create([
+    'name' => 'Football page template', 'target_type' => 'page', 'target_id' => 501,
+    'blocks' => $pageBlocks, 'settings' => [], 'author_id' => 2,
+]);
+check('page template stores target without tag id',
+    Templates::get($pageTemplateId)['target_type'] === 'page'
+    && Templates::get($pageTemplateId)['target_id'] === 501
+    && Templates::get($pageTemplateId)['tag_id'] === 0);
+$GLOBALS['pkmt_is_tag'] = false;
+$GLOBALS['pkmt_is_page'] = true;
+$GLOBALS['pkmt_page_id'] = 501;
+$GLOBALS['pkmt_term'] = $GLOBALS['pkmt_pages'][501];
+$GLOBALS['pkmt_post_meta'] = [];
+$_GET = [];
+$GLOBALS['pkmt_can'] = false;
+$resetLoader->invoke(null);
+check('draft page template does not leak to public page',
+    Frontend::templateInclude('page.php') === 'page.php');
+$_GET = ['pkmt_preview' => $pageTemplateId, '_wpnonce' => 'valid'];
+$GLOBALS['pkmt_can'] = true;
+$resetLoader->invoke(null);
+check('draft page template preview admin renders',
+    str_ends_with(Frontend::templateInclude('page.php'), 'templates/tag-microsite.php')
+    && str_contains(Frontend::renderedContent(), 'Football Page'));
+$draftList = Frontend::pageTemplates([]);
+check('draft page template not in Pages template list',
+    !isset($draftList[Frontend::virtualTemplateFile($pageTemplateId)]));
+Templates::publish($pageTemplateId);
+$_GET = [];
+$GLOBALS['pkmt_can'] = false;
+$resetLoader->invoke(null);
+check('published page template overrides assigned page',
+    str_ends_with(Frontend::templateInclude('page.php'), 'templates/tag-microsite.php'));
+$pageList = Frontend::pageTemplates([]);
+check('published page template appears in Pages template list',
+    ($pageList[Frontend::virtualTemplateFile($pageTemplateId)] ?? '') === 'Football page template');
+$publishedTagList = Frontend::pageTemplates([]);
+$tagTemplateListed = false;
+foreach (array_keys($publishedTagList) as $file) {
+    if ($file !== Frontend::virtualTemplateFile($pageTemplateId)) {
+        $tagTemplateListed = true;
+    }
+}
+check('tag templates never appear in Pages template list', !$tagTemplateListed);
+// Selected virtual template on another page resolves; unpublish falls back.
+$GLOBALS['pkmt_page_id'] = 502;
+$GLOBALS['pkmt_term'] = $GLOBALS['pkmt_pages'][502];
+$GLOBALS['pkmt_post_meta'][502]['_wp_page_template'] = Frontend::virtualTemplateFile($pageTemplateId);
+$resetLoader->invoke(null);
+check('selected virtual page template resolves published template',
+    str_ends_with(Frontend::templateInclude('page.php'), 'templates/tag-microsite.php'));
+Templates::unpublish($pageTemplateId);
+$resetLoader->invoke(null);
+check('unpublished virtual page template falls back to theme page',
+    Frontend::templateInclude('page.php') === 'page.php');
+check('unpublished page template leaves Pages template list',
+    !isset(Frontend::pageTemplates([])[Frontend::virtualTemplateFile($pageTemplateId)]));
+$GLOBALS['pkmt_post_meta'] = [];
+$GLOBALS['pkmt_is_page'] = false;
+$GLOBALS['pkmt_is_tag'] = true;
+$GLOBALS['pkmt_term'] = $term;
+$_GET = [];
+$GLOBALS['pkmt_can'] = true;
+$pageSearch = Blocks::restSearch(new WP_REST_Request([
+    'type' => 'page', 'q' => 'Football Page',
+    '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://example.test/wp-admin/admin.php?page=pkmt-create'],
+]));
+check('page search AJAX REST capped at 20', $pageSearch->status === 200
+    && count($pageSearch->data['results']) === 20);
+check('page search outer referer rejected', Blocks::restSearch(new WP_REST_Request([
+    'type' => 'page', 'q' => 'Football',
+    '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://evil.test/wp-admin/admin.php'],
+]))->status === 403);
+$pot = (string)file_get_contents(__DIR__ . '/../languages/padangkita-microsite-tags.pot');
+$po = (string)file_get_contents(__DIR__ . '/../languages/padangkita-microsite-tags-id_ID.po');
+check('i18n catalog contains livescore and page strings',
+    str_contains($pot, 'msgid "Microsite Livescore"')
+    && str_contains($pot, 'msgid "Search leagues"')
+    && str_contains($po, 'msgid "Microsite Livescore"'));
+$blocksJs = (string)file_get_contents(__DIR__ . '/../assets/js/blocks.js');
+$adminPhp = (string)file_get_contents(__DIR__ . '/../inc/Admin.php');
+check('script translations registered for builder blocks',
+    str_contains($adminPhp, "wp_set_script_translations('pkmt-blocks'")
+    && str_contains($adminPhp, "wp_set_script_translations('pkmt-builder'")
+    && str_contains($blocksJs, "'padangkita-microsite-tags'"));
+
 
 check('delete removes template', Templates::delete($secondId) && Templates::get($secondId) === null);
 

@@ -68,7 +68,11 @@
         url.searchParams.set('offset', '0');
         url.searchParams.set('exclude', ids.slice(0, 200).join(','));
         button.disabled = true;
-        fetch(url.toString(), { credentials: 'same-origin' })
+        fetch(url.toString(), {
+          credentials: 'same-origin',
+          referrerPolicy: 'same-origin',
+          headers: { 'X-PKMT-Token': button.dataset.token || '' }
+        })
           .then(function (response) { return response.json(); })
           .then(function (data) {
             if (data.html) {
@@ -84,6 +88,59 @@
             button.disabled = false;
           });
       });
+    });
+  }
+
+
+  function initLivescore() {
+    document.querySelectorAll('[data-pkmt-livescore]').forEach(function (box) {
+      var items = box.querySelector('[data-pkmt-livescore-items]');
+      var updated = box.querySelector('[data-pkmt-livescore-updated]');
+      if (!items || !window.pkmtData || !window.pkmtData.livescoreUrl) {
+        return;
+      }
+      var visible = true;
+      var busy = false;
+      if ('IntersectionObserver' in window) {
+        visible = false;
+        new IntersectionObserver(function (entries) {
+          visible = entries.some(function (entry) { return entry.isIntersecting; });
+        }, { rootMargin: '120px' }).observe(box);
+      }
+      function refresh() {
+        if (busy || !visible || document.hidden) {
+          return;
+        }
+        busy = true;
+        var url = new URL(window.pkmtData.livescoreUrl, window.location.origin);
+        url.searchParams.set('league', box.dataset.league || 'eng.1');
+        url.searchParams.set('mode', box.dataset.mode || 'today');
+        url.searchParams.set('limit', box.dataset.limit || '10');
+        url.searchParams.set('showLogo', box.dataset.showLogo || '1');
+        fetch(url.toString(), {
+          credentials: 'same-origin',
+          referrerPolicy: 'same-origin',
+          headers: { 'X-PKMT-Token': box.dataset.token || '' }
+        })
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error('livescore');
+            }
+            return response.json();
+          })
+          .then(function (data) {
+            if (data.html) {
+              items.innerHTML = data.html;
+            }
+            if (updated && data.updatedAt) {
+              updated.textContent = (window.pkmtData.updatedLabel || 'Updated %s UTC').replace('%s', data.updatedAt);
+            }
+          })
+          .catch(function () {})
+          .finally(function () { busy = false; });
+      }
+      var seconds = Math.min(300, Math.max(30, parseInt(box.dataset.refresh || '30', 10) || 30));
+      window.setInterval(refresh, seconds * 1000);
     });
   }
 
@@ -116,6 +173,7 @@
   ready(function () {
     initTickers();
     initLoadMore();
+    initLivescore();
     initDrawer();
   });
 })();

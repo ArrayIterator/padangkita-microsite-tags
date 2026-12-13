@@ -48,6 +48,19 @@ final class Presets
                     ['title' => 'Guides and tips', 'subtag' => 'guides', 'layout' => 'grid', 'count' => 6, 'order' => 'latest'],
                 ],
             ],
+            'football' => [
+                'label' => 'Football hub',
+                'hero_title' => 'Football',
+                'eyebrow' => 'Livescore',
+                'description' => 'Live scores, fixtures, results and the stories behind the matches.',
+                'ticker' => false,
+                'disclaimer' => false,
+                'livescore' => 'eng.1',
+                'sections' => [
+                    ['title' => 'Latest football stories', 'subtag' => '', 'layout' => 'lead-grid', 'count' => 7, 'order' => 'hot'],
+                    ['title' => 'More to read', 'subtag' => '', 'layout' => 'grid', 'count' => 9, 'order' => 'latest'],
+                ],
+            ],
             'drama' => [
                 'label' => 'Drama hub',
                 'hero_title' => 'Drama',
@@ -73,6 +86,16 @@ final class Presets
             'description' => $data['description'],
             'accent' => 'primary',
         ]);
+        if (!empty($data['livescore'])) {
+            $blocks[] = self::block('padangkita/microsite-livescore', [
+                'title' => '',
+                'leagueSlug' => $data['livescore'],
+                'mode' => 'today',
+                'limit' => 10,
+                'refreshInterval' => 30,
+                'showLogo' => true,
+            ]);
+        }
         if ($data['ticker']) {
             $blocks[] = self::block('padangkita/microsite-ticker', ['symbols' => Blocks::DEFAULT_SYMBOLS]);
         }

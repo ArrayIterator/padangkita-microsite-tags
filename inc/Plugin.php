@@ -16,8 +16,15 @@ final class Plugin
         add_action('init', [self::class, 'loadTextDomain']);
         add_action('rest_api_init', [Blocks::class, 'registerRoutes']);
         add_action('rest_api_init', [Templates::class, 'registerRoutes']);
+        add_action('rest_api_init', [Livescore::class, 'registerRoutes']);
+        add_action('init', [Templates::class, 'maybeInstall']);
+        add_action('init', [Livescore::class, 'ensureCron']);
+        add_filter('cron_schedules', [Livescore::class, 'schedules']);
+        add_action(Livescore::SYNC_HOOK, [Livescore::class, 'syncPublished']);
+        add_action(Livescore::CLEANUP_HOOK, [Livescore::class, 'cleanup']);
         add_action('admin_init', [Templates::class, 'maybeInstall']);
         add_filter('template_include', [Frontend::class, 'templateInclude'], 99);
+        add_filter('theme_page_templates', [Frontend::class, 'pageTemplates']);
         add_action('wp_enqueue_scripts', [Frontend::class, 'enqueue']);
         add_action('enqueue_block_assets', [Frontend::class, 'enqueueBlockAssets']);
         add_action('admin_menu', [Admin::class, 'menu']);
@@ -36,6 +43,11 @@ final class Plugin
         add_filter('plugins_api', [Updater::class, 'pluginApi'], 10, 3);
         add_filter('auto_update_plugin', [Updater::class, 'autoUpdate'], 10, 2);
         add_filter('plugin_action_links_' . plugin_basename(PKMT_FILE), [Admin::class, 'actionLinks']);
+    }
+
+    public static function deactivate(): void
+    {
+        Livescore::clearCron();
     }
 
     public static function loadTextDomain(): void
@@ -102,6 +114,7 @@ final class Plugin
             'padangkita/microsite-article-list',
             'padangkita/microsite-ticker',
             'padangkita/microsite-disclaimer',
+            'padangkita/microsite-livescore',
             'core/heading',
             'core/paragraph',
             'core/separator',

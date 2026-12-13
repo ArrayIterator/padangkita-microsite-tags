@@ -33,6 +33,7 @@ jobs:
           node --check assets/js/blocks.js
           node --check assets/js/frontend.js
           node --check assets/js/builder.js
+          node --check assets/js/admin.js
       - name: PHPCS
         run: phpcs --standard=phpcs.xml.dist
       - name: Build package

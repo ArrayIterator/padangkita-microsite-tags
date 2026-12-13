@@ -82,6 +82,7 @@ final class Blocks
             PKMT_VERSION,
             true
         );
+        wp_set_script_translations('pkmt-blocks', 'padangkita-microsite-tags', PKMT_DIR . 'languages');
         wp_localize_script('pkmt-blocks', 'pkmtSearch', [
             'restUrl' => esc_url_raw(rest_url('pkmt/v1/search')),
             'nonce' => wp_create_nonce('wp_rest'),
@@ -127,6 +128,7 @@ final class Blocks
             ],
             'supports' => ['align' => ['wide', 'full']],
         ]);
+        Livescore::registerBlock();
         register_block_type('padangkita/microsite-disclaimer', [
             'editor_script' => 'pkmt-blocks',
             'render_callback' => [self::class, 'renderDisclaimer'],
@@ -470,6 +472,7 @@ final class Blocks
                 </div>
                 <?php if ($attrs['pagination'] === 'load-more' && $hasMore) : ?>
                     <button type="button" class="pkmt-load-more" data-pkmt-load-more
+                            data-token="<?php echo esc_attr(RestGuard::issueToken('articles', self::articlesBinding($attrs))); ?>"
                             data-attrs="<?php echo esc_attr(wp_json_encode($attrs)); ?>">
                         <?php esc_html_e('Load more', 'padangkita-microsite-tags'); ?>
                     </button>
@@ -604,6 +607,27 @@ final class Blocks
         return '<aside class="pkmt-disclaimer"><p>' . esc_html($text) . '</p></aside>';
     }
 
+    public static function articlesBinding(array $attrs): string
+    {
+        $attrs = self::sanitizeListAttrs($attrs);
+        return $attrs['uid'] . '|' . $attrs['tagSlug'] . '|' . $attrs['subtagSlug'];
+    }
+
+    public static function blocksContainArticleList(string $blocks, array $attrs): bool
+    {
+        $attrs = self::sanitizeListAttrs($attrs);
+        if (!preg_match_all('/wp:padangkita\/microsite-article-list\s+(\{.*?\})\s+\/-->/s', $blocks, $matches)) {
+            return false;
+        }
+        foreach ($matches[1] as $json) {
+            $found = json_decode($json, true);
+            if (is_array($found) && self::articlesBinding($found) === self::articlesBinding($attrs)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function registerRoutes(): void
     {
         try {
@@ -640,21 +664,22 @@ final class Blocks
 
     public static function searchPermission(WP_REST_Request $request): bool
     {
-        try {
-            $nonce = (string)$request->get_header('X-WP-Nonce');
-            return current_user_can('manage_options')
-                && $nonce !== ''
-                && (bool)wp_verify_nonce($nonce, 'wp_rest');
-        } catch (Throwable $error) {
-            Frontend::logError('search permission', $error);
-            return false;
-        }
+        return RestGuard::adminAllowed($request);
     }
 
     public static function restSearch(WP_REST_Request $request): WP_REST_Response
     {
+        if (!RestGuard::adminAllowed($request)) {
+            return RestGuard::forbiddenResponse(['results' => []]);
+        }
         try {
-            $type = (string)$request->get_param('type') === 'post' ? 'post' : 'tag';
+            $rawType = (string)$request->get_param('type');
+            $type = in_array($rawType, ['post', 'league', 'page'], true) ? $rawType : 'tag';
+            if ($type === 'league') {
+                return new WP_REST_Response([
+                    'results' => Livescore::searchLeagues((string)$request->get_param('q')),
+                ]);
+            }
             $taxonomy = sanitize_key((string)($request->get_param('taxonomy') ?: 'post_tag'));
             if ($type === 'tag' && ($taxonomy !== 'post_tag' || !taxonomy_exists($taxonomy))) {
                 return new WP_REST_Response(['results' => []], 400);
@@ -703,7 +728,7 @@ final class Blocks
                 }
             } else {
                 $args = [
-                    'post_type' => 'post',
+                    'post_type' => $type === 'page' ? 'page' : 'post',
                     'post_status' => 'publish',
                     'posts_per_page' => self::SEARCH_LIMIT,
                     'ignore_sticky_posts' => true,
@@ -737,6 +762,16 @@ final class Blocks
         try {
             $decoded = json_decode((string)$request->get_param('attrs'), true);
             $attrs = self::sanitizeListAttrs(is_array($decoded) ? $decoded : []);
+            $allowed = RestGuard::publicAllowed(
+                $request,
+                'articles',
+                self::articlesBinding($attrs),
+                static fn (string $blocks): bool => self::blocksContainArticleList($blocks, $attrs),
+                90
+            );
+            if (!$allowed) {
+                return RestGuard::forbiddenResponse(['html' => '', 'ids' => [], 'hasMore' => false]);
+            }
             $exclude = array_slice(array_values(array_unique(array_filter(array_map(
                 'absint',
                 explode(',', (string)$request->get_param('exclude'))

@@ -9,7 +9,7 @@ use Throwable;
 
 final class Templates
 {
-    public const DB_VERSION = '1';
+    public const DB_VERSION = '3';
 
     public static function table(): string
     {
@@ -34,6 +34,8 @@ final class Templates
                 id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
                 name varchar(190) NOT NULL DEFAULT '',
                 tag_id bigint(20) unsigned NOT NULL DEFAULT 0,
+                target_type varchar(20) NOT NULL DEFAULT 'tag',
+                target_id bigint(20) unsigned NOT NULL DEFAULT 0,
                 status varchar(20) NOT NULL DEFAULT 'draft',
                 blocks longtext NOT NULL,
                 settings longtext NOT NULL,
@@ -43,6 +45,7 @@ final class Templates
                 published_at datetime DEFAULT NULL,
                 PRIMARY KEY  (id),
                 KEY tag_status (tag_id,status),
+                KEY target_status (target_type,target_id,status),
                 KEY status_updated (status,updated_at),
                 KEY author_id (author_id)
             ) {$charset};",
@@ -51,6 +54,8 @@ final class Templates
                 template_id bigint(20) unsigned NOT NULL,
                 name varchar(190) NOT NULL DEFAULT '',
                 tag_id bigint(20) unsigned NOT NULL DEFAULT 0,
+                target_type varchar(20) NOT NULL DEFAULT 'tag',
+                target_id bigint(20) unsigned NOT NULL DEFAULT 0,
                 blocks longtext NOT NULL,
                 settings longtext NOT NULL,
                 author_id bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -58,6 +63,7 @@ final class Templates
                 PRIMARY KEY  (id),
                 KEY template_created (template_id,created_at)
             ) {$charset};",
+            Livescore::schema(),
         ];
     }
 
@@ -73,6 +79,15 @@ final class Templates
             if (!self::tablesExist()) {
                 throw new RuntimeException('Microsite template tables could not be created.');
             }
+            global $wpdb;
+            self::db(static fn (): mixed => $wpdb->query(
+                'UPDATE ' . self::table()
+                . " SET target_type = 'tag', target_id = tag_id WHERE target_id = 0 AND tag_id > 0"
+            ));
+            self::db(static fn (): mixed => $wpdb->query(
+                'UPDATE ' . self::revisionsTable()
+                . " SET target_type = 'tag', target_id = tag_id WHERE target_id = 0 AND tag_id > 0"
+            ));
             update_option('pkmt_db_version', self::DB_VERSION);
             return true;
         } catch (Throwable $error) {
@@ -96,7 +111,7 @@ final class Templates
     {
         global $wpdb;
         try {
-            foreach ([self::table(), self::revisionsTable()] as $table) {
+            foreach ([self::table(), self::revisionsTable(), Livescore::table()] as $table) {
                 $found = self::db(static fn (): mixed => $wpdb->get_var(
                     $wpdb->prepare('SHOW TABLES LIKE %s', $table)
                 ));
@@ -196,6 +211,10 @@ final class Templates
             'id' => (int)($data['id'] ?? 0),
             'name' => (string)($data['name'] ?? ''),
             'tag_id' => (int)($data['tag_id'] ?? 0),
+            'target_type' => in_array($data['target_type'] ?? '', ['tag', 'page'], true)
+                ? $data['target_type'] : 'tag',
+            'target_id' => (int)($data['target_id'] ?? 0) > 0
+                ? (int)$data['target_id'] : (int)($data['tag_id'] ?? 0),
             'status' => in_array($data['status'] ?? '', ['draft', 'published'], true)
                 ? $data['status'] : 'draft',
             'blocks' => (string)($data['blocks'] ?? ''),
@@ -217,9 +236,17 @@ final class Templates
             is_array($input['settings'] ?? null) ? $input['settings'] : []
         );
         $now = self::now();
+        $targetType = in_array($input['target_type'] ?? '', ['tag', 'page'], true)
+            ? $input['target_type'] : 'tag';
+        $targetId = absint($input['target_id'] ?? 0);
+        if ($targetId <= 0 && $targetType === 'tag') {
+            $targetId = absint($input['tag_id'] ?? 0);
+        }
         $data = [
             'name' => sanitize_text_field((string)($input['name'] ?? '')),
-            'tag_id' => absint($input['tag_id'] ?? 0),
+            'tag_id' => $targetType === 'tag' ? $targetId : 0,
+            'target_type' => $targetType,
+            'target_id' => $targetId,
             'status' => 'draft',
             'blocks' => $blocks,
             'settings' => (string)wp_json_encode($settings),
@@ -267,22 +294,62 @@ final class Templates
         }
     }
 
-    public static function publishedForTerm(int $termId): ?array
+    public static function publishedForTarget(string $targetType, int $targetId): ?array
     {
         global $wpdb;
         try {
-            if ($termId <= 0) {
+            $targetType = in_array($targetType, ['tag', 'page'], true) ? $targetType : 'tag';
+            if ($targetId <= 0) {
                 return null;
             }
             $row = self::db(static fn (): mixed => $wpdb->get_row($wpdb->prepare(
                 'SELECT * FROM ' . self::table()
-                . " WHERE tag_id = %d AND status = 'published' ORDER BY published_at DESC, id DESC LIMIT 1",
-                $termId
+                . " WHERE target_type = %s AND target_id = %d AND status = 'published'"
+                . ' ORDER BY published_at DESC, id DESC LIMIT 1',
+                $targetType,
+                $targetId
             )));
-            return self::row($row);
+            $template = self::row($row);
+            if ($template === null && $targetType === 'tag') {
+                $row = self::db(static fn (): mixed => $wpdb->get_row($wpdb->prepare(
+                    'SELECT * FROM ' . self::table()
+                    . " WHERE tag_id = %d AND status = 'published' ORDER BY published_at DESC, id DESC LIMIT 1",
+                    $targetId
+                )));
+                $template = self::row($row);
+            }
+            return $template;
         } catch (Throwable $error) {
             Frontend::logError('published template lookup', $error);
             return null;
+        }
+    }
+
+    public static function publishedForTerm(int $termId): ?array
+    {
+        return self::publishedForTarget('tag', $termId);
+    }
+
+    public static function publishedPageTemplates(): array
+    {
+        global $wpdb;
+        try {
+            $rows = self::db(static fn (): mixed => $wpdb->get_results(
+                'SELECT id, name, tag_id, target_type, target_id, status, author_id,'
+                . ' created_at, updated_at, published_at FROM ' . self::table()
+                . " WHERE target_type = 'page' AND status = 'published'"
+                . ' ORDER BY name ASC, id DESC LIMIT 50'
+            ));
+            if (!is_array($rows)) {
+                return [];
+            }
+            return array_values(array_filter(array_map(
+                static fn (mixed $row): ?array => self::row($row),
+                $rows
+            )));
+        } catch (Throwable $error) {
+            Frontend::logError('published page template list', $error);
+            return [];
         }
     }
 
@@ -291,7 +358,7 @@ final class Templates
         global $wpdb;
         try {
             $rows = self::db(static fn (): mixed => $wpdb->get_results(
-                'SELECT id, name, tag_id, status, author_id, created_at, updated_at, published_at FROM ' . self::table()
+                'SELECT id, name, tag_id, target_type, target_id, status, author_id, created_at, updated_at, published_at FROM ' . self::table()
                 . ' ORDER BY updated_at DESC, id DESC LIMIT 50'
             ));
             if (!is_array($rows)) {
@@ -314,6 +381,8 @@ final class Templates
             'template_id' => $template['id'],
             'name' => $template['name'],
             'tag_id' => $template['tag_id'],
+            'target_type' => $template['target_type'],
+            'target_id' => $template['target_id'],
             'blocks' => $template['blocks'],
             'settings' => (string)wp_json_encode($template['settings']),
             'author_id' => function_exists('get_current_user_id') ? get_current_user_id() : $template['author_id'],
@@ -365,7 +434,7 @@ final class Templates
         }
     }
 
-    public static function assign(int $id, int $termId): bool
+    public static function assign(int $id, int $termId, string $targetType = 'tag'): bool
     {
         global $wpdb;
         try {
@@ -373,20 +442,28 @@ final class Templates
             if ($current === null) {
                 return false;
             }
+            $targetType = in_array($targetType, ['tag', 'page'], true) ? $targetType : 'tag';
             self::db(static fn (): mixed => $wpdb->query('START TRANSACTION'));
             try {
                 if ($current['status'] === 'published' && $termId > 0) {
                     self::db(static fn (): mixed => $wpdb->query($wpdb->prepare(
                         'UPDATE ' . self::table()
-                        . " SET status = 'draft', updated_at = %s WHERE tag_id = %d AND status = 'published' AND id <> %d",
+                        . " SET status = 'draft', updated_at = %s"
+                        . " WHERE target_type = %s AND target_id = %d AND status = 'published' AND id <> %d",
                         self::now(),
+                        $targetType,
                         $termId,
                         $id
                     )));
                 }
                 self::db(static fn (): mixed => $wpdb->update(
                     self::table(),
-                    ['tag_id' => $termId, 'updated_at' => self::now()],
+                    [
+                        'tag_id' => $targetType === 'tag' ? $termId : 0,
+                        'target_type' => $targetType,
+                        'target_id' => $termId,
+                        'updated_at' => self::now(),
+                    ],
                     ['id' => $id]
                 ));
                 self::db(static fn (): mixed => $wpdb->query('COMMIT'));
@@ -409,7 +486,7 @@ final class Templates
         global $wpdb;
         try {
             $current = self::get($id);
-            if ($current === null || $current['tag_id'] <= 0 || trim($current['blocks']) === '') {
+            if ($current === null || $current['target_id'] <= 0 || trim($current['blocks']) === '') {
                 return false;
             }
             $now = self::now();
@@ -417,9 +494,11 @@ final class Templates
             try {
                 self::db(static fn (): mixed => $wpdb->query($wpdb->prepare(
                     'UPDATE ' . self::table()
-                    . " SET status = 'draft', updated_at = %s WHERE tag_id = %d AND status = 'published' AND id <> %d",
+                    . " SET status = 'draft', updated_at = %s"
+                    . " WHERE target_type = %s AND target_id = %d AND status = 'published' AND id <> %d",
                     $now,
-                    $current['tag_id'],
+                    $current['target_type'],
+                    $current['target_id'],
                     $id
                 )));
                 self::db(static fn (): mixed => $wpdb->update(self::table(), [
@@ -434,6 +513,9 @@ final class Templates
                 } catch (Throwable) {
                 }
                 throw $error;
+            }
+            foreach (Livescore::leaguesInBlocks((string)$current['blocks']) as $league) {
+                Livescore::syncLeague($league);
             }
             return true;
         } catch (Throwable $error) {
@@ -488,6 +570,9 @@ final class Templates
                 self::db(static fn (): mixed => $wpdb->update(self::table(), [
                     'name' => sanitize_text_field((string)($revision['name'] ?? $current['name'])),
                     'tag_id' => absint($revision['tag_id'] ?? $current['tag_id']),
+                    'target_type' => in_array($revision['target_type'] ?? '', ['tag', 'page'], true)
+                        ? $revision['target_type'] : $current['target_type'],
+                    'target_id' => absint($revision['target_id'] ?? $current['target_id']),
                     'status' => 'draft',
                     'blocks' => $blocks,
                     'settings' => (string)wp_json_encode(
@@ -548,18 +633,7 @@ final class Templates
     public static function registerRoutes(): void
     {
         try {
-            $permission = static function (): bool {
-                try {
-                    $nonce = isset($_SERVER['HTTP_X_WP_NONCE'])
-                        ? sanitize_text_field(wp_unslash($_SERVER['HTTP_X_WP_NONCE'])) : '';
-                    return current_user_can('manage_options')
-                        && $nonce !== ''
-                        && (bool)wp_verify_nonce($nonce, 'wp_rest');
-                } catch (Throwable $error) {
-                    Frontend::logError('builder permission', $error);
-                    return false;
-                }
-            };
+            $permission = static fn (mixed $request = null): bool => RestGuard::adminAllowed($request);
             register_rest_route('pkmt/v1', '/templates/(?P<id>\d+)', [
                 [
                     'methods' => 'GET',
@@ -586,40 +660,52 @@ final class Templates
 
     public static function restGet(mixed $request): mixed
     {
+        if (!RestGuard::adminAllowed($request)) {
+            return RestGuard::forbidden();
+        }
         try {
             $template = self::get((int)$request->get_param('id'));
             if ($template === null) {
-                return new \WP_Error('pkmt_not_found', 'Template not found.', ['status' => 404]);
+                return new \WP_Error('pkmt_not_found', __('Template not found.', 'padangkita-microsite-tags'), ['status' => 404]);
             }
             return new \WP_REST_Response($template);
         } catch (Throwable $error) {
             Frontend::logError('builder load', $error);
-            return new \WP_Error('pkmt_load_failed', 'Template could not be loaded.', ['status' => 500]);
+            return new \WP_Error('pkmt_load_failed', __('Template could not be loaded.', 'padangkita-microsite-tags'), ['status' => 500]);
         }
     }
 
     public static function restSave(mixed $request): mixed
     {
+        if (!RestGuard::adminAllowed($request)) {
+            return RestGuard::forbidden();
+        }
         try {
             $id = (int)$request->get_param('id');
+            $current = self::get($id);
             $ok = self::update($id, [
                 'name' => $request->get_param('name'),
                 'tag_id' => $request->get_param('tag_id'),
+                'target_type' => $request->get_param('target_type') ?: ($current['target_type'] ?? 'tag'),
+                'target_id' => $request->get_param('target_id') ?: ($current['target_id'] ?? 0),
                 'blocks' => (string)$request->get_param('blocks'),
                 'settings' => $request->get_param('settings'),
             ]);
             if (!$ok) {
-                return new \WP_Error('pkmt_save_failed', 'Template could not be saved.', ['status' => 500]);
+                return new \WP_Error('pkmt_save_failed', __('Template could not be saved.', 'padangkita-microsite-tags'), ['status' => 500]);
             }
             return new \WP_REST_Response(self::get($id));
         } catch (Throwable $error) {
             Frontend::logError('builder save', $error);
-            return new \WP_Error('pkmt_save_failed', 'Template could not be saved.', ['status' => 500]);
+            return new \WP_Error('pkmt_save_failed', __('Template could not be saved.', 'padangkita-microsite-tags'), ['status' => 500]);
         }
     }
 
     public static function restAction(mixed $request, string $action): mixed
     {
+        if (!RestGuard::adminAllowed($request)) {
+            return RestGuard::forbidden();
+        }
         try {
             $id = (int)$request->get_param('id');
             $ok = match ($action) {
@@ -629,12 +715,12 @@ final class Templates
                 default => false,
             };
             if (!$ok) {
-                return new \WP_Error('pkmt_action_failed', 'Template action failed.', ['status' => 500]);
+                return new \WP_Error('pkmt_action_failed', __('Template action failed.', 'padangkita-microsite-tags'), ['status' => 500]);
             }
             return new \WP_REST_Response(self::get($id));
         } catch (Throwable $error) {
             Frontend::logError('builder action', $error);
-            return new \WP_Error('pkmt_action_failed', 'Template action failed.', ['status' => 500]);
+            return new \WP_Error('pkmt_action_failed', __('Template action failed.', 'padangkita-microsite-tags'), ['status' => 500]);
         }
     }
 }

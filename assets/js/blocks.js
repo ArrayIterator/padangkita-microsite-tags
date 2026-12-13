@@ -243,6 +243,71 @@
     save: function () { return null; }
   });
 
+
+  wp.blocks.registerBlockType('padangkita/microsite-livescore', {
+    title: __('Microsite Livescore', 'padangkita-microsite-tags'),
+    icon: 'awards',
+    category: 'theme',
+    edit: function (props) {
+      var a = props.attributes;
+      var set = function (key) {
+        return function (value) {
+          var next = {};
+          next[key] = value;
+          props.setAttributes(next);
+        };
+      };
+      return el(Fragment, null,
+        el(InspectorControls, null,
+          el(PanelBody, { title: __('Livescore', 'padangkita-microsite-tags'), initialOpen: true },
+            text(__('Title', 'padangkita-microsite-tags'), a.title, set('title'),
+              __('Empty uses the league name.', 'padangkita-microsite-tags')),
+            el(AjaxSelect, {
+              label: __('League', 'padangkita-microsite-tags'),
+              placeholder: __('Search leagues', 'padangkita-microsite-tags'),
+              type: 'league', valueType: 'slug', value: a.leagueSlug,
+              help: __('Only leagues used by a published template are synced.', 'padangkita-microsite-tags'),
+              onChange: set('leagueSlug')
+            }),
+            el(SelectControl, {
+              label: __('Mode', 'padangkita-microsite-tags'),
+              value: a.mode,
+              options: [
+                { label: __('Live', 'padangkita-microsite-tags'), value: 'live' },
+                { label: __('Today', 'padangkita-microsite-tags'), value: 'today' },
+                { label: __('Upcoming', 'padangkita-microsite-tags'), value: 'upcoming' },
+                { label: __('Results', 'padangkita-microsite-tags'), value: 'results' }
+              ],
+              onChange: set('mode')
+            }),
+            el(RangeControl, {
+              label: __('Match count', 'padangkita-microsite-tags'),
+              value: a.limit,
+              min: 1,
+              max: 24,
+              onChange: set('limit')
+            }),
+            el(RangeControl, {
+              label: __('Refresh seconds', 'padangkita-microsite-tags'),
+              value: a.refreshInterval,
+              min: 30,
+              max: 300,
+              step: 15,
+              onChange: set('refreshInterval')
+            }),
+            el(ToggleControl, {
+              label: __('Team logos', 'padangkita-microsite-tags'),
+              checked: !!a.showLogo,
+              onChange: set('showLogo')
+            })
+          )
+        ),
+        preview('padangkita/microsite-livescore', a)
+      );
+    },
+    save: function () { return null; }
+  });
+
   wp.blocks.registerBlockType('padangkita/microsite-disclaimer', {
     title: __('Microsite Disclaimer', 'padangkita-microsite-tags'),
     icon: 'info',

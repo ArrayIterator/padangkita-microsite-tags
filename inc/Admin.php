@@ -149,6 +149,7 @@ final class Admin
                 'restUrl' => esc_url_raw(rest_url('pkmt/v1/search')),
                 'nonce' => wp_create_nonce('wp_rest'),
                 'placeholder' => __('Search tags', 'padangkita-microsite-tags'),
+                'pagePlaceholder' => __('Search pages', 'padangkita-microsite-tags'),
             ]);
         } catch (Throwable $error) {
             Frontend::logError('admin assets', $error);
@@ -188,12 +189,14 @@ final class Admin
                 PKMT_VERSION,
                 true
             );
-            $term = get_term($template['tag_id'], 'post_tag');
-            $preview = $term
+            $targetUrl = self::targetUrl($template);
+            $preview = $targetUrl !== ''
                 ? add_query_arg([
                     'pkmt_preview' => $template['id'],
                     '_wpnonce' => wp_create_nonce('pkmt_preview_' . $template['id']),
-                ], get_term_link($term)) : '';
+                ], $targetUrl) : '';
+            wp_set_script_translations('pkmt-blocks', 'padangkita-microsite-tags', PKMT_DIR . 'languages');
+            wp_set_script_translations('pkmt-builder', 'padangkita-microsite-tags', PKMT_DIR . 'languages');
             wp_localize_script('pkmt-builder', 'pkmtBuilder', [
                 'template' => $template,
                 'previewUrl' => $preview,
@@ -235,24 +238,51 @@ final class Admin
 
     private static function createFromTag(): void
     {
-        $tagId = isset($_POST['tag_id']) ? absint($_POST['tag_id']) : 0;
+        $targetType = isset($_POST['target_type'])
+            ? sanitize_key(wp_unslash($_POST['target_type'])) : 'tag';
+        $targetType = in_array($targetType, ['tag', 'page'], true) ? $targetType : 'tag';
+        $targetId = isset($_POST['target_id'])
+            ? absint($_POST['target_id'])
+            : (isset($_POST['tag_id']) ? absint($_POST['tag_id']) : 0);
         $preset = isset($_POST['preset']) ? sanitize_key(wp_unslash($_POST['preset'])) : 'generic';
-        $term = get_term($tagId, 'post_tag');
-        if (!$term || is_wp_error($term) || !isset(Presets::all()[$preset])) {
+        if (!isset(Presets::all()[$preset]) || $targetId <= 0) {
             wp_safe_redirect(admin_url('admin.php?page=pkmt-create&pkmt_error=tag'));
             exit;
+        }
+        $targetName = '';
+        $sourceSlug = '';
+        if ($targetType === 'page') {
+            $page = get_post($targetId);
+            if (!$page || ($page->post_type ?? '') !== 'page') {
+                wp_safe_redirect(admin_url('admin.php?page=pkmt-create&pkmt_error=tag'));
+                exit;
+            }
+            $targetName = get_the_title($page);
+        } else {
+            $term = get_term($targetId, 'post_tag');
+            if (!$term || is_wp_error($term)) {
+                wp_safe_redirect(admin_url('admin.php?page=pkmt-create&pkmt_error=tag'));
+                exit;
+            }
+            $targetName = $term->name;
+            $sourceSlug = $term->slug;
         }
         $title = isset($_POST['template_title'])
             ? sanitize_text_field(wp_unslash($_POST['template_title'])) : '';
         if ($title === '') {
-            $title = Presets::all()[$preset]['label'] . ' - ' . $term->name;
+            $title = Presets::all()[$preset]['label'] . ' - ' . $targetName;
         }
         $heroTitle = isset($_POST['hero_title'])
             ? sanitize_text_field(wp_unslash($_POST['hero_title'])) : '';
+        if ($heroTitle === '' && $targetType === 'page') {
+            $heroTitle = $targetName;
+        }
         $templateId = Templates::create([
             'name' => $title,
-            'tag_id' => $tagId,
-            'blocks' => Presets::content($preset, $term->slug, $heroTitle),
+            'tag_id' => $targetType === 'tag' ? $targetId : 0,
+            'target_type' => $targetType,
+            'target_id' => $targetId,
+            'blocks' => Presets::content($preset, $sourceSlug, $heroTitle),
             'settings' => [],
             'author_id' => get_current_user_id(),
         ]);
@@ -266,9 +296,15 @@ final class Admin
 
     private static function saveAssignment(): void
     {
-        $tagId = isset($_POST['tag_id']) ? absint($_POST['tag_id']) : 0;
+        $targetType = isset($_POST['target_type'])
+            ? sanitize_key(wp_unslash($_POST['target_type'])) : 'tag';
+        $targetType = in_array($targetType, ['tag', 'page'], true) ? $targetType : 'tag';
+        $targetId = isset($_POST['target_id'])
+            ? absint($_POST['target_id'])
+            : (isset($_POST['tag_id']) ? absint($_POST['tag_id']) : 0);
         $templateId = isset($_POST['template_id']) ? absint($_POST['template_id']) : 0;
-        $ok = $templateId > 0 && $tagId > 0 && Templates::assign($templateId, $tagId);
+        $ok = $templateId > 0 && $targetId > 0
+            && Templates::assign($templateId, $targetId, $targetType);
         wp_safe_redirect(admin_url('admin.php?page=pkmt-assign&' . ($ok ? 'pkmt_saved=1' : 'pkmt_error=assign')));
         exit;
     }
@@ -318,6 +354,39 @@ final class Admin
     }
 
 
+    private static function targetUrl(array $template): string
+    {
+        try {
+            if (($template['target_type'] ?? 'tag') === 'page') {
+                $url = get_permalink((int)$template['target_id']);
+                return is_string($url) ? $url : '';
+            }
+            $term = self::term((int)$template['target_id']);
+            if (!$term) {
+                return '';
+            }
+            $url = get_term_link($term);
+            return is_string($url) ? $url : '';
+        } catch (Throwable $error) {
+            Frontend::logError('admin target url', $error);
+            return '';
+        }
+    }
+
+    private static function targetLabel(array $template): string
+    {
+        try {
+            if (($template['target_type'] ?? 'tag') === 'page') {
+                $title = get_the_title((int)$template['target_id']);
+                return $title !== '' ? $title . ' (page)' : '-';
+            }
+            $term = self::term((int)$template['target_id']);
+            return $term ? $term->name . ' (' . $term->slug . ')' : '-';
+        } catch (Throwable) {
+            return '-';
+        }
+    }
+
     public static function builderPage(): void
     {
         $templateId = isset($_GET['template_id']) ? absint($_GET['template_id']) : 0;
@@ -364,7 +433,7 @@ final class Admin
             <table class="widefat striped">
                 <thead><tr>
                     <th><?php esc_html_e('Template', 'padangkita-microsite-tags'); ?></th>
-                    <th><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></th>
+                    <th><?php esc_html_e('Target', 'padangkita-microsite-tags'); ?></th>
                     <th><?php esc_html_e('Status', 'padangkita-microsite-tags'); ?></th>
                     <th><?php esc_html_e('Updated', 'padangkita-microsite-tags'); ?></th>
                     <th><?php esc_html_e('Actions', 'padangkita-microsite-tags'); ?></th>
@@ -375,16 +444,16 @@ final class Admin
                 <?php endif; ?>
                 <?php foreach ($templates as $template) : ?>
                     <?php
-                    $term = self::term($template['tag_id']);
-                    $preview = $term
+                    $targetUrl = self::targetUrl($template);
+                    $preview = $targetUrl !== ''
                         ? add_query_arg([
                             'pkmt_preview' => $template['id'],
                             '_wpnonce' => wp_create_nonce('pkmt_preview_' . $template['id']),
-                        ], get_term_link($term)) : '';
+                        ], $targetUrl) : '';
                     ?>
                     <tr>
                         <td><strong><?php echo esc_html($template['name']); ?></strong></td>
-                        <td><?php echo $term ? esc_html($term->name . ' (' . $term->slug . ')') : '-'; ?></td>
+                        <td><?php echo esc_html(self::targetLabel($template)); ?></td>
                         <td><?php echo esc_html($template['status']); ?></td>
                         <td><?php echo esc_html($template['updated_at']); ?></td>
                         <td>
@@ -421,8 +490,14 @@ final class Admin
                 <?php wp_nonce_field('pkmt_create'); ?>
                 <input type="hidden" name="pkmt_action" value="create">
                 <table class="form-table">
-                    <tr><th><label for="pkmt-tag"><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></label></th>
-                        <td><select id="pkmt-tag" class="pkmt-tag-select" name="tag_id" required></select></td></tr>
+                    <tr><th><label for="pkmt-target-type"><?php esc_html_e('Target type', 'padangkita-microsite-tags'); ?></label></th>
+                        <td><select id="pkmt-target-type" class="pkmt-target-type" name="target_type">
+                            <option value="tag"><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></option>
+                            <option value="page"><?php esc_html_e('Page', 'padangkita-microsite-tags'); ?></option>
+                        </select></td></tr>
+                    <tr><th><label for="pkmt-tag"><?php esc_html_e('Target', 'padangkita-microsite-tags'); ?></label></th>
+                        <td><select id="pkmt-tag" class="pkmt-tag-select" name="target_id" required></select>
+                        <p class="description"><?php esc_html_e('The existing tag or page URL stays the same. No duplicate page is created.', 'padangkita-microsite-tags'); ?></p></td></tr>
                     <tr><th><label for="pkmt-preset"><?php esc_html_e('Preset', 'padangkita-microsite-tags'); ?></label></th>
                         <td><select id="pkmt-preset" name="preset">
                             <?php foreach (Presets::all() as $key => $preset) : ?>
@@ -455,8 +530,13 @@ final class Admin
                 <?php wp_nonce_field('pkmt_assign'); ?>
                 <input type="hidden" name="pkmt_action" value="assign">
                 <table class="form-table">
-                    <tr><th><label for="pkmt-assign-tag"><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></label></th>
-                        <td><select id="pkmt-assign-tag" class="pkmt-tag-select" name="tag_id" required></select></td></tr>
+                    <tr><th><label for="pkmt-assign-target-type"><?php esc_html_e('Target type', 'padangkita-microsite-tags'); ?></label></th>
+                        <td><select id="pkmt-assign-target-type" class="pkmt-target-type" name="target_type">
+                            <option value="tag"><?php esc_html_e('Tag', 'padangkita-microsite-tags'); ?></option>
+                            <option value="page"><?php esc_html_e('Page', 'padangkita-microsite-tags'); ?></option>
+                        </select></td></tr>
+                    <tr><th><label for="pkmt-assign-tag"><?php esc_html_e('Target', 'padangkita-microsite-tags'); ?></label></th>
+                        <td><select id="pkmt-assign-tag" class="pkmt-tag-select" name="target_id" required></select></td></tr>
                     <tr><th><label for="pkmt-assign-template"><?php esc_html_e('Template', 'padangkita-microsite-tags'); ?></label></th>
                         <td><select id="pkmt-assign-template" name="template_id" required>
                             <?php foreach ($templates as $template) : ?>

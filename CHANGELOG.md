@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- Livescore block with league picker, live/today/upcoming/results modes, capped matches and refresh polling.
+- ESPN public scoreboard sync server-side into a dedicated indexed livescore table, only for leagues used by published templates or admin preview, with lock, throttle, last-good fallback and 30-day cleanup.
+- Club logos are cached once to uploads for teams in used leagues after host, content-type and size validation; missing logos fall back to initial badges.
+- Strict REST guard for every pkmt/v1 endpoint: same-host Referer, admin capability and nonce for builder/search, short-lived HMAC tokens bound to the requested feature for public load-more and livescore, published microsite page check, bot check and per-IP rate limits. No admin-ajax.
+- Templates can target a tag or a page. Published page templates also appear as virtual templates in the Pages editor; draft and tag templates never do. Draft page templates stay preview-only and unpublishing falls back to the theme page.
+- Football preset, Indonesian translations and script translations.
+
 ## 0.1.1
 
 - Article queries are capped, ID-only and cached; cache invalidates when posts or tags change.

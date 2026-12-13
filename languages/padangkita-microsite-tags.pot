@@ -1,8 +1,11 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.1.0\n"
+"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.2.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "X-Domain: padangkita-microsite-tags\n"
+
+msgid "A microsite template failed to render and the theme archive was served instead. Last error: %s"
+msgstr ""
 
 msgid "A published template overrides its tag archive. Drafts stay invisible and the theme archive keeps serving."
 msgstr ""
@@ -10,10 +13,16 @@ msgstr ""
 msgid "Accent"
 msgstr ""
 
+msgid "Accent color"
+msgstr ""
+
+msgid "Action failed safely. The theme archive keeps serving visitors."
+msgstr ""
+
 msgid "Actions"
 msgstr ""
 
-msgid "Add Microsite Template"
+msgid "Add block"
 msgstr ""
 
 msgid "Article count"
@@ -28,19 +37,28 @@ msgstr ""
 msgid "Author"
 msgstr ""
 
+msgid "Automatic updates"
+msgstr ""
+
+msgid "Automatically update this plugin from GitHub releases"
+msgstr ""
+
+msgid "Background image URL"
+msgstr ""
+
 msgid "Card fields"
 msgstr ""
 
 msgid "Check for updates now"
 msgstr ""
 
-msgid "Comma separated TradingView symbols, for example NASDAQ:NDX, FTSE:UKX, TVC:GOLD."
+msgid "Close menu"
 msgstr ""
 
-msgid "Comma separated TradingView symbols. Empty uses the plugin setting."
+msgid "Color scheme"
 msgstr ""
 
-msgid "Comma separated post IDs in display order."
+msgid "Comma separated TradingView symbols. Empty uses the block default."
 msgstr ""
 
 msgid "Create Microsite Template from Tag"
@@ -52,28 +70,52 @@ msgstr ""
 msgid "Create from Tag"
 msgstr ""
 
+msgid "Custom background"
+msgstr ""
+
+msgid "Custom microsite"
+msgstr ""
+
+msgid "Dark"
+msgstr ""
+
 msgid "Date"
 msgstr ""
 
-msgid "Default disclaimer"
+msgid "Delete"
 msgstr ""
 
-msgid "Default ticker symbols"
+msgid "Delete template tables and settings when the plugin is uninstalled"
+msgstr ""
+
+msgid "Delete this template and its revisions?"
 msgstr ""
 
 msgid "Description"
 msgstr ""
 
+msgid "Disable"
+msgstr ""
+
 msgid "Disclaimer"
 msgstr ""
 
-msgid "Edit Microsite Template"
+msgid "Done."
+msgstr ""
+
+msgid "Draft saved. Visitors still see the theme archive until this template is published."
 msgstr ""
 
 msgid "Edit builder"
 msgstr ""
 
-msgid "Empty uses the plugin setting."
+msgid "Empty uses the block default."
+msgstr ""
+
+msgid "Empty uses the league name."
+msgstr ""
+
+msgid "Every minute"
 msgstr ""
 
 msgid "Excerpt"
@@ -82,7 +124,19 @@ msgstr ""
 msgid "Eyebrow"
 msgstr ""
 
+msgid "Footer"
+msgstr ""
+
+msgid "Footer tagline"
+msgstr ""
+
+msgid "Forbidden."
+msgstr ""
+
 msgid "Grid"
+msgstr ""
+
+msgid "Header"
 msgstr ""
 
 msgid "Heading"
@@ -92,6 +146,9 @@ msgid "Hero"
 msgstr ""
 
 msgid "Hero title"
+msgstr ""
+
+msgid "Home"
 msgstr ""
 
 msgid "Hot and Featured first"
@@ -112,7 +169,22 @@ msgstr ""
 msgid "Lead + grid"
 msgstr ""
 
+msgid "League"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
 msgid "List with thumbnails"
+msgstr ""
+
+msgid "Live"
+msgstr ""
+
+msgid "Livescore"
+msgstr ""
+
+msgid "Livescore could not be rendered. Check its settings."
 msgstr ""
 
 msgid "Load market ticker"
@@ -121,10 +193,22 @@ msgstr ""
 msgid "Load more"
 msgstr ""
 
+msgid "Logo URL"
+msgstr ""
+
+msgid "Manual articles"
+msgstr ""
+
 msgid "Manual post IDs"
 msgstr ""
 
+msgid "Match count"
+msgstr ""
+
 msgid "Microsite Article List"
+msgstr ""
+
+msgid "Microsite Builder"
 msgstr ""
 
 msgid "Microsite Disclaimer"
@@ -133,13 +217,13 @@ msgstr ""
 msgid "Microsite Hero"
 msgstr ""
 
+msgid "Microsite Livescore"
+msgstr ""
+
 msgid "Microsite Tags"
 msgstr ""
 
 msgid "Microsite Tags Settings"
-msgstr ""
-
-msgid "Microsite Template"
 msgstr ""
 
 msgid "Microsite Templates"
@@ -148,10 +232,34 @@ msgstr ""
 msgid "Microsite Ticker"
 msgstr ""
 
+msgid "Microsite display"
+msgstr ""
+
+msgid "Microsite logo URL"
+msgstr ""
+
+msgid "Microsite menu"
+msgstr ""
+
 msgid "Microsite pages"
 msgstr ""
 
+msgid "Microsite template"
+msgstr ""
+
 msgid "Microsite templates only override tag archives while the Padangkita theme is active. Tag archives keep the active theme template."
+msgstr ""
+
+msgid "Mobile drawer"
+msgstr ""
+
+msgid "Mode"
+msgstr ""
+
+msgid "No matches to show right now."
+msgstr ""
+
+msgid "No menu"
 msgstr ""
 
 msgid "No stories here yet."
@@ -163,10 +271,16 @@ msgstr ""
 msgid "None"
 msgstr ""
 
-msgid "None, use theme archive"
+msgid "Off by default. Templates stay in the database unless this is enabled."
 msgstr ""
 
 msgid "Only a published template overrides the archive. Drafts can be previewed first."
+msgstr ""
+
+msgid "Only leagues used by a published template are synced."
+msgstr ""
+
+msgid "Open menu"
 msgstr ""
 
 msgid "Optional second tag both articles must carry."
@@ -175,13 +289,13 @@ msgstr ""
 msgid "Order"
 msgstr ""
 
+msgid "Page"
+msgstr ""
+
 msgid "Page links"
 msgstr ""
 
 msgid "Pagination"
-msgstr ""
-
-msgid "Post IDs"
 msgstr ""
 
 msgid "Preset"
@@ -190,10 +304,55 @@ msgstr ""
 msgid "Preview"
 msgstr ""
 
+msgid "Publish"
+msgstr ""
+
+msgid "Refresh seconds"
+msgstr ""
+
+msgid "Results"
+msgstr ""
+
+msgid "Rollback"
+msgstr ""
+
 msgid "Save assignment"
 msgstr ""
 
+msgid "Save draft"
+msgstr ""
+
+msgid "Save failed safely. Nothing was published."
+msgstr ""
+
 msgid "Save settings"
+msgstr ""
+
+msgid "Saved."
+msgstr ""
+
+msgid "Scores: ESPN"
+msgstr ""
+
+msgid "Search"
+msgstr ""
+
+msgid "Search and pick up to 24 articles."
+msgstr ""
+
+msgid "Search articles"
+msgstr ""
+
+msgid "Search leagues"
+msgstr ""
+
+msgid "Search pages"
+msgstr ""
+
+msgid "Search subtags"
+msgstr ""
+
+msgid "Search tags"
 msgstr ""
 
 msgid "Section ID"
@@ -205,13 +364,16 @@ msgstr ""
 msgid "Settings saved."
 msgstr ""
 
+msgid "Sidebar latest"
+msgstr ""
+
 msgid "Source tag for this section."
 msgstr ""
 
 msgid "Status"
 msgstr ""
 
-msgid "Subtag slug"
+msgid "Subtag"
 msgstr ""
 
 msgid "Symbols"
@@ -223,13 +385,37 @@ msgstr ""
 msgid "Tag Assignment"
 msgstr ""
 
-msgid "Tag slug"
+msgid "Target"
+msgstr ""
+
+msgid "Target type"
+msgstr ""
+
+msgid "Team logos"
 msgstr ""
 
 msgid "Template"
 msgstr ""
 
+msgid "Template action failed."
+msgstr ""
+
+msgid "Template could not be created. Nothing was published."
+msgstr ""
+
+msgid "Template could not be loaded."
+msgstr ""
+
+msgid "Template could not be saved."
+msgstr ""
+
 msgid "Template name"
+msgstr ""
+
+msgid "Template not found."
+msgstr ""
+
+msgid "Template not found. The theme archive keeps serving visitors."
 msgstr ""
 
 msgid "Templates"
@@ -241,7 +427,22 @@ msgstr ""
 msgid "Text list"
 msgstr ""
 
+msgid "The action failed safely. The theme archive keeps serving visitors."
+msgstr ""
+
+msgid "The existing tag or page URL stays the same. No duplicate page is created."
+msgstr ""
+
+msgid "Theme default"
+msgstr ""
+
+msgid "This block could not be rendered. Check its settings."
+msgstr ""
+
 msgid "This creates a draft block template for the tag archive. No page is created and the tag URL does not change."
+msgstr ""
+
+msgid "This microsite template could not be rendered. The theme archive is still serving visitors. Check the template blocks and try the preview again."
 msgstr ""
 
 msgid "Ticker"
@@ -250,8 +451,29 @@ msgstr ""
 msgid "Title"
 msgstr ""
 
+msgid "Today"
+msgstr ""
+
+msgid "Uninstall data"
+msgstr ""
+
 msgid "Unique within the template. Used by page links."
 msgstr ""
 
+msgid "Unpublish"
+msgstr ""
+
+msgid "Upcoming"
+msgstr ""
+
+msgid "Updated"
+msgstr ""
+
+msgid "Updated %s UTC"
+msgstr ""
+
 msgid "Updates"
+msgstr ""
+
+msgid "Use theme default"
 msgstr ""
