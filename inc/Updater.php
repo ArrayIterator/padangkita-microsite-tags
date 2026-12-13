@@ -94,22 +94,44 @@ final class Updater
 
     public static function checkForUpdates(mixed $transient): mixed
     {
-        if (!is_object($transient) || empty($transient->checked)) {
+        if (!is_object($transient)) {
             return $transient;
         }
         $basename = plugin_basename(PKMT_FILE);
         if (is_array($transient->response ?? null)) {
             unset($transient->response[$basename]);
         }
+        if (is_array($transient->no_update ?? null)) {
+            unset($transient->no_update[$basename]);
+        }
+        if (empty($transient->checked)) {
+            return $transient;
+        }
+        $installed = PKMT_VERSION;
+        $checked = is_array($transient->checked) ? (string)($transient->checked[$basename] ?? '') : '';
+        if ($checked !== '' && version_compare($checked, $installed, '>')) {
+            $installed = $checked;
+        }
         $release = self::latestRelease();
-        if (!$release || !self::isNewer(PKMT_VERSION, $release['version'])) {
+        if (!$release || !self::isNewer($installed, $release['version'])) {
+            $noUpdate = new stdClass();
+            $noUpdate->id = self::REPO_URL;
+            $noUpdate->slug = 'padangkita-microsite-tags';
+            $noUpdate->plugin = $basename;
+            $noUpdate->new_version = $installed;
+            $noUpdate->url = self::REPO_URL;
+            $noUpdate->package = '';
+            if (!is_array($transient->no_update ?? null)) {
+                $transient->no_update = [];
+            }
+            $transient->no_update[$basename] = $noUpdate;
             return $transient;
         }
         $update = new stdClass();
         $update->id = self::REPO_URL;
         $update->slug = 'padangkita-microsite-tags';
         $update->plugin = $basename;
-        $update->version = PKMT_VERSION;
+        $update->version = $installed;
         $update->new_version = $release['version'];
         $update->url = $release['url'];
         $update->package = $release['package'];

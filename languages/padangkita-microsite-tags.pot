@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.2.0\n"
+"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.2.2\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "X-Domain: padangkita-microsite-tags\n"
 
@@ -488,4 +488,19 @@ msgid "No matches today. Showing the latest results."
 msgstr ""
 
 msgid "Published templates and admin preview sync the selected league."
+msgstr ""
+
+msgid "Sample home team"
+msgstr ""
+
+msgid "Sample away team"
+msgstr ""
+
+msgid "Sample next home"
+msgstr ""
+
+msgid "Sample next away"
+msgstr ""
+
+msgid "Sample preview only - live scores could not be loaded yet."
 msgstr ""

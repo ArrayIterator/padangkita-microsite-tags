@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2
+
+- Livescore sync lock uses an atomic option instead of a non-existent transient function, so ESPN sync runs on real WordPress.
+- Updater only offers a release newer than the installed version and clears stale same-version update entries.
+- Sample livescore preview is clearly labelled when live scores cannot be loaded yet.
+
 ## 0.2.1
 
 - Draft preview now syncs the selected livescore league before rendering, even when the table is empty and a recent sync attempt is throttled.

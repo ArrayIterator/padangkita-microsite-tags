@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.2.0\n"
+"Project-Id-Version: Custom Microsite Tags for Padangkita Theme 0.2.2\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: id_ID\n"
 "X-Domain: padangkita-microsite-tags\n"
@@ -490,3 +490,18 @@ msgstr "Tidak ada pertandingan hari ini. Menampilkan hasil terbaru."
 
 msgid "Published templates and admin preview sync the selected league."
 msgstr "Template terbit dan pratinjau admin menyinkronkan liga terpilih."
+
+msgid "Sample home team"
+msgstr "Contoh tim kandang"
+
+msgid "Sample away team"
+msgstr "Contoh tim tandang"
+
+msgid "Sample next home"
+msgstr "Contoh kandang berikutnya"
+
+msgid "Sample next away"
+msgstr "Contoh tandang berikutnya"
+
+msgid "Sample preview only - live scores could not be loaded yet."
+msgstr "Pratinjau contoh saja - skor langsung belum bisa dimuat."

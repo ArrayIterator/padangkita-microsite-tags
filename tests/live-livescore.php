@@ -67,20 +67,27 @@ function update_option(string $key, mixed $value): bool
     $GLOBALS['options'][$key] = $value;
     return true;
 }
+
+function add_option(string $key, mixed $value, string $deprecated = '', mixed $autoload = null): bool
+{
+    if (array_key_exists($key, $GLOBALS['options'])) {
+        return false;
+    }
+    $GLOBALS['options'][$key] = $value;
+    return true;
+}
+
+function delete_option(string $key): bool
+{
+    unset($GLOBALS['options'][$key]);
+    return true;
+}
 function get_transient(string $key): mixed
 {
     return $GLOBALS['transients'][$key] ?? false;
 }
 function set_transient(string $key, mixed $value, int $ttl = 0): bool
 {
-    $GLOBALS['transients'][$key] = $value;
-    return true;
-}
-function add_transient(string $key, mixed $value, int $ttl = 0): bool
-{
-    if (array_key_exists($key, $GLOBALS['transients'])) {
-        return false;
-    }
     $GLOBALS['transients'][$key] = $value;
     return true;
 }

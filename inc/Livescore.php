@@ -570,6 +570,29 @@ final class Livescore
         return $last <= 0 || time() - $last >= self::SYNC_THROTTLE;
     }
 
+    private static function acquireLock(string $lockKey, string $lock): bool
+    {
+        $value = $lock . '|' . (time() + 120);
+        if (\add_option($lockKey, $value, '', false)) {
+            return true;
+        }
+        $existing = (string)\get_option($lockKey, '');
+        $expiry = (int)(explode('|', $existing)[1] ?? 0);
+        if ($expiry > 0 && $expiry < time()) {
+            \delete_option($lockKey);
+            return \add_option($lockKey, $value, '', false);
+        }
+        return false;
+    }
+
+    private static function releaseLock(string $lockKey, string $lock): void
+    {
+        $existing = (string)\get_option($lockKey, '');
+        if (str_starts_with($existing, $lock . '|')) {
+            \delete_option($lockKey);
+        }
+    }
+
     public static function syncLeague(string $leagueSlug, bool $force = false): array
     {
         try {
@@ -581,7 +604,7 @@ final class Livescore
             }
             $lockKey = 'pkmt_livescore_lock_' . str_replace('.', '_', $leagueSlug);
             $lock = hash('sha256', random_bytes(16));
-            if (!add_transient($lockKey, $lock, 120)) {
+            if (!self::acquireLock($lockKey, $lock)) {
                 return ['ok' => true, 'skipped' => true, 'count' => 0, 'error' => 'locked'];
             }
             try {
@@ -598,9 +621,7 @@ final class Livescore
                 );
                 return ['ok' => true, 'skipped' => false, 'count' => $count, 'error' => ''];
             } finally {
-                if (get_transient($lockKey) === $lock) {
-                    delete_transient($lockKey);
-                }
+                self::releaseLock($lockKey, $lock);
             }
         } catch (Throwable $error) {
             Frontend::logError('livescore sync ' . $leagueSlug, $error);
@@ -820,7 +841,8 @@ final class Livescore
         return [
             self::row([
                 'external_id' => 'sample-1', 'league_slug' => $attrs['leagueSlug'],
-                'league_name' => $league, 'home_name' => 'Home team', 'away_name' => 'Away team',
+                'league_name' => $league, 'home_name' => __('Sample home team', 'padangkita-microsite-tags'),
+                'away_name' => __('Sample away team', 'padangkita-microsite-tags'),
                 'home_score' => 2, 'away_score' => 1, 'status' => 'live',
                 'status_detail' => "67'", 'minute' => "67'",
                 'kickoff_at' => gmdate('Y-m-d H:i:s', time() - 4020),
@@ -828,7 +850,8 @@ final class Livescore
             ]),
             self::row([
                 'external_id' => 'sample-2', 'league_slug' => $attrs['leagueSlug'],
-                'league_name' => $league, 'home_name' => 'Next home', 'away_name' => 'Next away',
+                'league_name' => $league, 'home_name' => __('Sample next home', 'padangkita-microsite-tags'),
+                'away_name' => __('Sample next away', 'padangkita-microsite-tags'),
                 'home_score' => null, 'away_score' => null, 'status' => 'scheduled',
                 'status_detail' => '', 'minute' => '',
                 'kickoff_at' => gmdate('Y-m-d H:i:s', time() + 7200),
@@ -900,6 +923,7 @@ final class Livescore
         }
         if (!$matches && $editor) {
             $matches = self::sampleMatches($attrs);
+            $notice = __('Sample preview only - live scores could not be loaded yet.', 'padangkita-microsite-tags');
         }
         $title = $attrs['title'] !== '' ? $attrs['title'] : self::leagues()[$attrs['leagueSlug']];
         $updated = '';

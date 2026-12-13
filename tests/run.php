@@ -231,15 +231,6 @@ function wp_salt(string $scheme = 'auth'): string
     return 'test-salt-' . $scheme;
 }
 
-function add_transient(string $key, mixed $value, int $ttl = 0): bool
-{
-    if (array_key_exists($key, $GLOBALS['pkmt_transients'])) {
-        return false;
-    }
-    $GLOBALS['pkmt_transients'][$key] = $value;
-    return true;
-}
-
 function wp_remote_get(string $url, array $args = []): mixed
 {
     $GLOBALS['pkmt_remote_urls'][] = $url;
@@ -395,6 +386,21 @@ function get_option(string $key, mixed $default = false): mixed
 function update_option(string $key, mixed $value): bool
 {
     $GLOBALS['pkmt_options'][$key] = $value;
+    return true;
+}
+
+function add_option(string $key, mixed $value, string $deprecated = '', mixed $autoload = null): bool
+{
+    if (array_key_exists($key, $GLOBALS['pkmt_options'])) {
+        return false;
+    }
+    $GLOBALS['pkmt_options'][$key] = $value;
+    return true;
+}
+
+function delete_option(string $key): bool
+{
+    unset($GLOBALS['pkmt_options'][$key]);
     return true;
 }
 
@@ -1307,6 +1313,15 @@ $pluginInfo = Updater::pluginApi(false, 'plugin_information', (object)['slug' =>
 check('updater plugin info uses release package', is_object($pluginInfo)
     && $pluginInfo->version === '0.3.0'
     && str_ends_with($pluginInfo->download_link, 'padangkita-microsite-tags-0.3.0.zip'));
+$GLOBALS['pkmt_site_transients']['pkmt_update_release']['release']['version'] = PKMT_VERSION;
+$sameTransient = new stdClass();
+$sameTransient->checked = ['padangkita-microsite-tags/padangkita-microsite-tags.php' => PKMT_VERSION];
+$sameTransient->response = ['padangkita-microsite-tags/padangkita-microsite-tags.php' => $updateItem];
+$sameTransient = Updater::checkForUpdates($sameTransient);
+check('updater never offers same version and clears stale response',
+    !isset($sameTransient->response['padangkita-microsite-tags/padangkita-microsite-tags.php'])
+    && isset($sameTransient->no_update['padangkita-microsite-tags/padangkita-microsite-tags.php']));
+$GLOBALS['pkmt_site_transients']['pkmt_update_release']['release']['version'] = '0.3.0';
 $GLOBALS['pkmt_options']['pkmt_settings'] = ['auto_update' => 1];
 check('auto update defaults on for this plugin only',
     Updater::autoUpdate(false, $updateItem) === true
@@ -1326,14 +1341,14 @@ foreach (['inc', 'assets', 'templates'] as $dir) {
             continue;
         }
         $body = (string)file_get_contents($file->getPathname());
-        if (preg_match('/admin-ajax|wp_ajax_/', $body) === 1) {
+        if (preg_match('/admin-ajax|wp_ajax_|add_transient\\s*\\(/', $body) === 1) {
             $ajaxHits[] = $file->getPathname();
         }
     }
 }
 $mainBody = (string)file_get_contents(__DIR__ . '/../padangkita-microsite-tags.php');
-check('no admin ajax anywhere, REST only', $ajaxHits === []
-    && preg_match('/admin-ajax|wp_ajax_/', $mainBody) !== 1);
+check('no admin ajax or invented WP functions anywhere, REST only', $ajaxHits === []
+    && preg_match('/admin-ajax|wp_ajax_|add_transient\\s*\\(/', $mainBody) !== 1);
 
 
 // Livescore + strict REST guard.
@@ -1460,11 +1475,11 @@ $remoteAfterSync = count($GLOBALS['pkmt_remote_urls']);
 $throttled = Livescore::syncLeague('eng.1');
 check('sync throttle skips without fetching', $throttled['skipped']
     && count($GLOBALS['pkmt_remote_urls']) === $remoteAfterSync);
-$GLOBALS['pkmt_transients']['pkmt_livescore_lock_eng_1'] = 'held';
+$GLOBALS['pkmt_options']['pkmt_livescore_lock_eng_1'] = 'held|' . (time() + 120);
 $locked = Livescore::syncLeague('eng.1', true);
 check('sync lock prevents double run', $locked['skipped'] && $locked['error'] === 'locked'
     && count($GLOBALS['pkmt_remote_urls']) === $remoteAfterSync);
-unset($GLOBALS['pkmt_transients']['pkmt_livescore_lock_eng_1']);
+unset($GLOBALS['pkmt_options']['pkmt_livescore_lock_eng_1']);
 $GLOBALS['pkmt_remote_queue'] = [
     ['code' => 200, 'body' => $scoreboard(3), 'headers' => ['content-type' => 'application/json']],
     ['code' => 200, 'body' => $scoreboard(3), 'headers' => ['content-type' => 'application/json']],
@@ -1599,6 +1614,13 @@ $duplicateHtml = Livescore::render(['leagueSlug' => 'eng.1', 'mode' => 'today', 
 check('admin preview syncs selected league despite recent attempt when table empty',
     str_contains($previewHtml, 'Arsenal') && !str_contains($previewHtml, 'No matches'));
 check('duplicate livescore league and mode renders once', $duplicateHtml === '');
+$GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] = [];
+$GLOBALS['pkmt_remote_queue'] = [['code' => 403, 'body' => 'Forbidden', 'headers' => []]];
+Livescore::resetRendered();
+$sampleHtml = Livescore::render(['leagueSlug' => 'eng.1', 'mode' => 'today', 'limit' => 10]);
+check('sample preview is clearly labelled', str_contains($sampleHtml, 'Sample preview only')
+    && str_contains($sampleHtml, 'Sample home team')
+    && !str_contains($sampleHtml, '>Home team<'));
 $GLOBALS['pkmt_is_admin'] = false;
 $footballPreset = Presets::content('football', 'football', 'Football');
 check('football preset includes exactly one livescore block',
