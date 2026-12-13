@@ -1080,6 +1080,26 @@ $GLOBALS['pkmt_options']['pkmt_settings'] = ['auto_update' => 0];
 check('auto update setting can disable this plugin', Updater::autoUpdate(true, $updateItem) === false);
 unset($GLOBALS['pkmt_options']['pkmt_settings']);
 
+
+$ajaxHits = [];
+foreach (['inc', 'assets', 'templates'] as $dir) {
+    $files = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator(__DIR__ . '/../' . $dir, FilesystemIterator::SKIP_DOTS)
+    );
+    foreach ($files as $file) {
+        if (!$file->isFile() || str_contains($file->getPathname(), '/vendor/')) {
+            continue;
+        }
+        $body = (string)file_get_contents($file->getPathname());
+        if (preg_match('/admin-ajax|wp_ajax_/', $body) === 1) {
+            $ajaxHits[] = $file->getPathname();
+        }
+    }
+}
+$mainBody = (string)file_get_contents(__DIR__ . '/../padangkita-microsite-tags.php');
+check('no admin ajax anywhere, REST only', $ajaxHits === []
+    && preg_match('/admin-ajax|wp_ajax_/', $mainBody) !== 1);
+
 check('delete removes template', Templates::delete($secondId) && Templates::get($secondId) === null);
 
 
