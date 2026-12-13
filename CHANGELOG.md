@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+- Draft preview now syncs the selected livescore league before rendering, even when the table is empty and a recent sync attempt is throttled.
+- ESPN sync fetches yesterday, today and tomorrow in the site timezone so matches around midnight are not missed.
+- Live mode falls back to today's fixtures and results with a clear notice when nothing is live; today mode falls back to upcoming fixtures or latest results.
+- Football hub preset contains one livescore block, the editor prevents adding a second one, and duplicate league/mode blocks render once.
+
 ## 0.2.0
 
 - Livescore block with league picker, live/today/upcoming/results modes, capped matches and refresh polling.

@@ -25,6 +25,7 @@ final class Livescore
     private const LOGO_HOSTS = ['a.espncdn.com'];
     private const LOGO_MAX_BYTES = 262144;
     private const LOGO_MAX_PER_SYNC = 40;
+    private static array $renderedKeys = [];
 
     public static function leagues(): array
     {
@@ -172,7 +173,7 @@ final class Livescore
                 'refreshInterval' => ['type' => 'number', 'default' => 30],
                 'showLogo' => ['type' => 'boolean', 'default' => true],
             ],
-            'supports' => ['align' => ['wide', 'full']],
+            'supports' => ['align' => ['wide', 'full'], 'multiple' => false],
         ]);
     }
 
@@ -364,34 +365,61 @@ final class Livescore
         ];
     }
 
+    private static function siteZone(): DateTimeZone
+    {
+        $zoneName = function_exists('wp_timezone_string') ? wp_timezone_string() : 'UTC';
+        try {
+            return new DateTimeZone($zoneName ?: 'UTC');
+        } catch (Throwable) {
+            return new DateTimeZone('UTC');
+        }
+    }
+
+    public static function scoreboardDates(): array
+    {
+        $today = new DateTimeImmutable('today', self::siteZone());
+        return [
+            $today->modify('-1 day')->format('Ymd'),
+            $today->format('Ymd'),
+            $today->modify('+1 day')->format('Ymd'),
+        ];
+    }
+
     public static function fetchLeague(string $leagueSlug): array
     {
         if (!isset(self::leagues()[$leagueSlug])) {
             throw new RuntimeException('Unknown league.');
         }
-        $url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/'
-            . rawurlencode($leagueSlug) . '/scoreboard?limit=' . self::MAX_EVENTS;
-        $response = wp_remote_get($url, [
-            'timeout' => 6,
-            'redirection' => 2,
-            'headers' => ['Accept' => 'application/json'],
-        ]);
-        if (is_wp_error($response)) {
-            throw new RuntimeException('Scoreboard request failed.');
+        $rows = [];
+        foreach (self::scoreboardDates() as $date) {
+            $url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/'
+                . rawurlencode($leagueSlug) . '/scoreboard?limit=' . self::MAX_EVENTS
+                . '&dates=' . $date;
+            $response = wp_remote_get($url, [
+                'timeout' => 6,
+                'redirection' => 2,
+                'headers' => ['Accept' => 'application/json'],
+            ]);
+            if (is_wp_error($response)) {
+                throw new RuntimeException('Scoreboard request failed.');
+            }
+            $code = (int)wp_remote_retrieve_response_code($response);
+            if ($code !== 200) {
+                throw new RuntimeException('Scoreboard request returned HTTP ' . $code . '.');
+            }
+            $body = (string)wp_remote_retrieve_body($response);
+            if ($body === '' || strlen($body) > self::MAX_BODY) {
+                throw new RuntimeException('Scoreboard payload size is invalid.');
+            }
+            $decoded = json_decode($body, true);
+            if (!is_array($decoded)) {
+                throw new RuntimeException('Scoreboard payload is not valid JSON.');
+            }
+            foreach (self::parseScoreboard($decoded, $leagueSlug) as $row) {
+                $rows[$row['external_id']] = $row;
+            }
         }
-        $code = (int)wp_remote_retrieve_response_code($response);
-        if ($code !== 200) {
-            throw new RuntimeException('Scoreboard request returned HTTP ' . $code . '.');
-        }
-        $body = (string)wp_remote_retrieve_body($response);
-        if ($body === '' || strlen($body) > self::MAX_BODY) {
-            throw new RuntimeException('Scoreboard payload size is invalid.');
-        }
-        $decoded = json_decode($body, true);
-        if (!is_array($decoded)) {
-            throw new RuntimeException('Scoreboard payload is not valid JSON.');
-        }
-        return self::parseScoreboard($decoded, $leagueSlug);
+        return array_slice(array_values($rows), 0, self::MAX_EVENTS);
     }
 
 
@@ -649,13 +677,7 @@ final class Livescore
 
     private static function todayBoundsUtc(): array
     {
-        $zoneName = function_exists('wp_timezone_string') ? wp_timezone_string() : 'UTC';
-        try {
-            $zone = new DateTimeZone($zoneName ?: 'UTC');
-        } catch (Throwable) {
-            $zone = new DateTimeZone('UTC');
-        }
-        $start = new DateTimeImmutable('today', $zone);
+        $start = new DateTimeImmutable('today', self::siteZone());
         $end = $start->modify('+1 day');
         $utc = new DateTimeZone('UTC');
         return [
@@ -707,6 +729,64 @@ final class Livescore
             $matches[] = self::row(is_object($row) || is_array($row) ? (array)$row : []);
         }
         return $matches;
+    }
+
+    public static function queryForDisplay(array $attrs): array
+    {
+        $attrs = self::sanitizeAttrs($attrs);
+        $matches = self::queryMatches($attrs);
+        if ($matches) {
+            return ['matches' => $matches, 'notice' => '', 'mode' => $attrs['mode']];
+        }
+        if ($attrs['mode'] === 'live') {
+            $today = self::queryMatches(array_merge($attrs, ['mode' => 'today']));
+            if ($today) {
+                return [
+                    'matches' => $today,
+                    'notice' => __('No live matches. Showing today\'s fixtures and results.', 'padangkita-microsite-tags'),
+                    'mode' => 'today',
+                ];
+            }
+        }
+        if (in_array($attrs['mode'], ['live', 'today'], true)) {
+            $upcoming = self::queryMatches(array_merge($attrs, ['mode' => 'upcoming']));
+            if ($upcoming) {
+                return [
+                    'matches' => $upcoming,
+                    'notice' => __('No matches today. Showing upcoming fixtures.', 'padangkita-microsite-tags'),
+                    'mode' => 'upcoming',
+                ];
+            }
+            $results = self::queryMatches(array_merge($attrs, ['mode' => 'results']));
+            if ($results) {
+                return [
+                    'matches' => $results,
+                    'notice' => __('No matches today. Showing the latest results.', 'padangkita-microsite-tags'),
+                    'mode' => 'results',
+                ];
+            }
+        }
+        return ['matches' => [], 'notice' => '', 'mode' => $attrs['mode']];
+    }
+
+    private static function hasLeagueRows(string $leagueSlug): bool
+    {
+        global $wpdb;
+        try {
+            $found = self::db(static fn (): mixed => $wpdb->get_var($wpdb->prepare(
+                'SELECT id FROM ' . self::table() . ' WHERE league_slug = %s LIMIT 1',
+                $leagueSlug
+            )));
+            return !empty($found);
+        } catch (Throwable $error) {
+            Frontend::logError('livescore row check', $error);
+            return false;
+        }
+    }
+
+    public static function resetRendered(): void
+    {
+        self::$renderedKeys = [];
     }
 
     private static function row(array $data): array
@@ -789,22 +869,29 @@ final class Livescore
     private static function renderInner(array $attrs): string
     {
         $editor = self::isEditorPreview();
-        if (self::syncDue($attrs['leagueSlug'])) {
-            if ($editor) {
-                self::syncLeague($attrs['leagueSlug']);
-            } else {
-                try {
-                    if (!wp_next_scheduled(self::SYNC_HOOK)) {
-                        wp_schedule_single_event(time(), self::SYNC_HOOK);
-                    }
-                } catch (Throwable $error) {
-                    Frontend::logError('livescore sync schedule', $error);
+        $renderKey = $attrs['leagueSlug'] . '|' . $attrs['mode'];
+        if (isset(self::$renderedKeys[$renderKey])) {
+            return '';
+        }
+        self::$renderedKeys[$renderKey] = true;
+        $hasRows = self::hasLeagueRows($attrs['leagueSlug']);
+        if ($editor && (!$hasRows || self::syncDue($attrs['leagueSlug']))) {
+            self::syncLeague($attrs['leagueSlug'], !$hasRows);
+        } elseif (self::syncDue($attrs['leagueSlug'])) {
+            try {
+                if (!wp_next_scheduled(self::SYNC_HOOK)) {
+                    wp_schedule_single_event(time(), self::SYNC_HOOK);
                 }
+            } catch (Throwable $error) {
+                Frontend::logError('livescore sync schedule', $error);
             }
         }
         $matches = [];
+        $notice = '';
         try {
-            $matches = self::queryMatches($attrs);
+            $display = self::queryForDisplay($attrs);
+            $matches = $display['matches'];
+            $notice = $display['notice'];
         } catch (Throwable $error) {
             Frontend::logError('livescore query', $error);
             if (!$editor) {
@@ -837,7 +924,7 @@ final class Livescore
                 <?php endif; ?>
             </div>
             <div class="pkmt-livescore__items" data-pkmt-livescore-items>
-                <?php echo self::renderMatches($matches, $attrs); ?>
+                <?php echo self::renderMatches($matches, $attrs, $notice); ?>
             </div>
             <p class="pkmt-livescore__foot">
                 <span data-pkmt-livescore-updated>
@@ -856,7 +943,7 @@ final class Livescore
         return (string)ob_get_clean();
     }
 
-    public static function renderMatches(array $matches, array $attrs): string
+    public static function renderMatches(array $matches, array $attrs, string $notice = ''): string
     {
         $attrs = self::sanitizeAttrs($attrs);
         if (!$matches) {
@@ -864,7 +951,8 @@ final class Livescore
                 . esc_html__('No matches to show right now.', 'padangkita-microsite-tags')
                 . '</p>';
         }
-        $html = '';
+        $html = $notice !== ''
+            ? '<p class="pkmt-livescore__notice">' . esc_html($notice) . '</p>' : '';
         foreach (array_slice($matches, 0, self::MAX_LIMIT) as $match) {
             $status = $match['status'] === 'live'
                 ? ($match['minute'] !== '' ? $match['minute'] : __('Live', 'padangkita-microsite-tags'))
@@ -939,7 +1027,8 @@ final class Livescore
             if (is_array($cached) && isset($cached['matches'], $cached['html'])) {
                 return new WP_REST_Response($cached);
             }
-            $matches = self::queryMatches($attrs);
+            $display = self::queryForDisplay($attrs);
+            $matches = $display['matches'];
             $updated = '';
             foreach ($matches as $match) {
                 if ($match['updatedAt'] > $updated) {
@@ -948,7 +1037,8 @@ final class Livescore
             }
             $data = [
                 'matches' => $matches,
-                'html' => self::renderMatches($matches, $attrs),
+                'html' => self::renderMatches($matches, $attrs, $display['notice']),
+                'notice' => $display['notice'],
                 'updatedAt' => $updated,
                 'league' => $attrs['leagueSlug'],
                 'mode' => $attrs['mode'],

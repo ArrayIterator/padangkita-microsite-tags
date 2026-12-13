@@ -1432,6 +1432,8 @@ $GLOBALS['pkmt_transients'] = [];
 unset($GLOBALS['pkmt_options']['pkmt_livescore_attempt_eng_1']);
 $GLOBALS['pkmt_remote_queue'] = [
     ['code' => 200, 'body' => $scoreboard(2), 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $scoreboard(2), 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $scoreboard(2), 'headers' => ['content-type' => 'application/json']],
     ['code' => 200, 'body' => $png, 'headers' => ['content-type' => 'image/png']],
     ['code' => 200, 'body' => $png, 'headers' => ['content-type' => 'image/png']],
 ];
@@ -1443,6 +1445,12 @@ check('espn sync parses upserts and queries capped matches',
     && $matches[0]['homeName'] === 'Arsenal' && $matches[0]['homeScore'] === 2
     && $matches[0]['status'] === 'live' && $matches[0]['minute'] === "67'"
     && $matches[1]['homeScore'] === null);
+check('espn sync fetches yesterday today tomorrow site dates',
+    count(array_filter($GLOBALS['pkmt_remote_urls'], static fn (string $url): bool =>
+        str_contains($url, '/scoreboard?limit=100&dates='))) === 3
+    && Livescore::scoreboardDates() === [
+        gmdate('Ymd', time() - 86400), gmdate('Ymd'), gmdate('Ymd', time() + 86400),
+    ]);
 check('club logos cached locally once with hash name',
     str_contains($matches[0]['homeLogo'], '/wp-content/uploads/padangkita-microsite-tags/logos/')
     && str_ends_with($matches[0]['homeLogo'], '.png')
@@ -1458,6 +1466,8 @@ check('sync lock prevents double run', $locked['skipped'] && $locked['error'] ==
     && count($GLOBALS['pkmt_remote_urls']) === $remoteAfterSync);
 unset($GLOBALS['pkmt_transients']['pkmt_livescore_lock_eng_1']);
 $GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 200, 'body' => $scoreboard(3), 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $scoreboard(3), 'headers' => ['content-type' => 'application/json']],
     ['code' => 200, 'body' => $scoreboard(3), 'headers' => ['content-type' => 'application/json']],
 ];
 $syncAgain = Livescore::syncLeague('eng.1', true);
@@ -1555,9 +1565,44 @@ check('league search outer referer rejected', Blocks::restSearch(new WP_REST_Req
     'type' => 'league', 'q' => 'premier',
     '_headers' => ['X-WP-Nonce' => 'valid', 'referer' => 'https://evil.test/wp-admin/admin.php'],
 ]))->status === 403);
+foreach ($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] as $row) {
+    if ($row->external_id === '401') {
+        $row->status = 'finished';
+    }
+}
+$liveFallback = Livescore::queryForDisplay(['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10]);
+check('live empty falls back to today with clear notice',
+    $liveFallback['mode'] === 'today' && count($liveFallback['matches']) === 2
+    && str_contains($liveFallback['notice'], 'No live matches')
+    && str_contains(Livescore::renderMatches(
+        $liveFallback['matches'],
+        ['leagueSlug' => 'eng.1', 'mode' => 'live', 'limit' => 10],
+        $liveFallback['notice']
+    ), 'pkmt-livescore__notice'));
+foreach ($GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] as $row) {
+    if ($row->external_id === '401') {
+        $row->status = 'live';
+    }
+}
+$GLOBALS['wpdb']->tables['wp_pkmt_livescore_matches'] = [];
+$GLOBALS['pkmt_options']['pkmt_livescore_attempt_eng_1'] = time();
+$GLOBALS['pkmt_can'] = true;
+$GLOBALS['pkmt_is_admin'] = true;
+$GLOBALS['pkmt_remote_queue'] = [
+    ['code' => 200, 'body' => $scoreboard(4), 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $scoreboard(4), 'headers' => ['content-type' => 'application/json']],
+    ['code' => 200, 'body' => $scoreboard(4), 'headers' => ['content-type' => 'application/json']],
+];
+Livescore::resetRendered();
+$previewHtml = Livescore::render(['leagueSlug' => 'eng.1', 'mode' => 'today', 'limit' => 10]);
+$duplicateHtml = Livescore::render(['leagueSlug' => 'eng.1', 'mode' => 'today', 'limit' => 10]);
+check('admin preview syncs selected league despite recent attempt when table empty',
+    str_contains($previewHtml, 'Arsenal') && !str_contains($previewHtml, 'No matches'));
+check('duplicate livescore league and mode renders once', $duplicateHtml === '');
+$GLOBALS['pkmt_is_admin'] = false;
 $footballPreset = Presets::content('football', 'football', 'Football');
-check('football preset includes livescore block',
-    str_contains($footballPreset, 'wp:padangkita/microsite-livescore'));
+check('football preset includes exactly one livescore block',
+    substr_count($footballPreset, 'wp:padangkita/microsite-livescore') === 1);
 check('published leagues discovered from templates',
     in_array('eng.1', Livescore::publishedLeagues(), true));
 $GLOBALS['pkmt_cron'] = [];

@@ -478,3 +478,15 @@ msgstr "Pembaruan"
 
 msgid "Use theme default"
 msgstr ""
+
+msgid "No live matches. Showing today's fixtures and results."
+msgstr "Tidak ada pertandingan live. Menampilkan jadwal dan hasil hari ini."
+
+msgid "No matches today. Showing upcoming fixtures."
+msgstr "Tidak ada pertandingan hari ini. Menampilkan jadwal berikutnya."
+
+msgid "No matches today. Showing the latest results."
+msgstr "Tidak ada pertandingan hari ini. Menampilkan hasil terbaru."
+
+msgid "Published templates and admin preview sync the selected league."
+msgstr "Template terbit dan pratinjau admin menyinkronkan liga terpilih."

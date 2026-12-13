@@ -175,6 +175,9 @@ final class Frontend
             throw new \RuntimeException('Microsite template is empty.');
         }
         Blocks::resetSeen();
+        Livescore::resetRendered();
+        self::$activeTemplateId = (int)$row['id'];
+        self::$isPreview = $isPreview;
         $rendered = do_blocks($content);
         if (!is_string($rendered) || trim($rendered) === '') {
             throw new \RuntimeException('Microsite template rendered no content.');

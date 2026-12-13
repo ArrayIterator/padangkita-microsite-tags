@@ -248,6 +248,7 @@
     title: __('Microsite Livescore', 'padangkita-microsite-tags'),
     icon: 'awards',
     category: 'theme',
+    supports: { multiple: false },
     edit: function (props) {
       var a = props.attributes;
       var set = function (key) {
@@ -266,7 +267,7 @@
               label: __('League', 'padangkita-microsite-tags'),
               placeholder: __('Search leagues', 'padangkita-microsite-tags'),
               type: 'league', valueType: 'slug', value: a.leagueSlug,
-              help: __('Only leagues used by a published template are synced.', 'padangkita-microsite-tags'),
+              help: __('Published templates and admin preview sync the selected league.', 'padangkita-microsite-tags'),
               onChange: set('leagueSlug')
             }),
             el(SelectControl, {

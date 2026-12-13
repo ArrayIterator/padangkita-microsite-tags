@@ -477,3 +477,15 @@ msgstr ""
 
 msgid "Use theme default"
 msgstr ""
+
+msgid "No live matches. Showing today's fixtures and results."
+msgstr ""
+
+msgid "No matches today. Showing upcoming fixtures."
+msgstr ""
+
+msgid "No matches today. Showing the latest results."
+msgstr ""
+
+msgid "Published templates and admin preview sync the selected league."
+msgstr ""
